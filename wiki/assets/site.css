@@ -114,3 +114,6 @@ code, pre, kbd { font-family: var(--mono); }
 }
 .copy:hover { background: rgba(255, 255, 255, .14); }
 .copy.done { color: #30d158; border-color: rgba(48, 209, 88, .4); }
+@media (max-width: 640px) {
+  .topbar-nav a:not(.keep) { display: none; }
+}

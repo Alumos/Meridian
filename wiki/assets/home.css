@@ -89,5 +89,4 @@ footer a { color: var(--text-2); }
   section.band { padding: 72px 0; }
   .features, .trio { grid-template-columns: 1fr; }
   .flow-steps { grid-template-columns: repeat(4, 1fr); row-gap: 14px; }
-  .topbar-nav a:not(.keep) { display: none; }
 }

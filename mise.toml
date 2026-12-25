@@ -1,0 +1,55 @@
+[settings]
+idiomatic_version_file_enable_tools = ["rust"]
+
+[tools]
+node = "24"
+pnpm = "10"
+sccache = "latest"
+cargo-nextest = "latest"
+cargo-binstall = "latest"
+cargo-deny = "latest"
+wasm-tools = "latest"
+"cargo:bacon" = "latest"
+"cargo:sqlx-cli" = { version = "0.9.1", default-features = false, features = ["postgres", "rustls"] }
+
+[env]
+RUSTC_WRAPPER = "{{config_root}}/scripts/sccache-wrapper.sh"
+CARGO_INCREMENTAL = "0"
+SCCACHE_CACHE_SIZE = "4G"
+MERIDIAN_PORT = "8080"
+DATABASE_URL = "postgres://meridian:meridian_dev@127.0.0.1:5432/meridian_dev"
+RUST_LOG = "meridian=debug,p115=debug,tower_http=debug"
+# 开发专用：宿主机没有 ffprobe，走容器包装（先 `mise run ffprobe-image`）；成品镜像自带 ffprobe，不读这里。
+MERIDIAN_FFPROBE_BIN = "{{config_root}}/scripts/ffprobe-dev.sh"
+
+[tasks.clean-target]
+description = "清理本项目 Rust 开发产物，保留第三方依赖和 sccache"
+run = "./scripts/clean-rust-target.sh"
+
+[tasks.continuity-archive]
+description = "把 .agent/CONTINUITY.md 里的旧条目原样移到 .agent/archive/"
+run = "python3 scripts/continuity.py archive"
+
+[tasks.continuity-check]
+description = "检查 .agent/CONTINUITY.md 是否超过 20 KiB，以及有没有超过 800 字节的条目"
+run = "python3 scripts/continuity.py check"
+
+[tasks.ffprobe-image]
+description = "构建开发用 ffprobe 容器镜像（本机原生架构，不进 CI / 成品镜像）"
+run = "docker build -f docker/ffprobe-dev.Dockerfile -t meridian-ffprobe-dev:latest docker"
+
+[tasks.plugins]
+description = "编译官方 WASM 插件（wasm32-wasip2），产物拷入 meridian-plugin-host/official 后随服务端一起嵌入"
+dir = "plugins"
+env = { RUSTC_WRAPPER = "" }
+run = [
+  "cargo build --release --target wasm32-wasip2",
+  "mkdir -p ../crates/meridian-plugin-host/official/fixtures",
+  "cp target/wasm32-wasip2/release/meridian_plugin_notify.wasm ../crates/meridian-plugin-host/official/notify.wasm",
+  "cp target/wasm32-wasip2/release/meridian_plugin_torznab.wasm ../crates/meridian-plugin-host/official/torznab.wasm",
+  "cp target/wasm32-wasip2/release/meridian_plugin_qbittorrent.wasm ../crates/meridian-plugin-host/official/qbittorrent.wasm",
+  "cp target/wasm32-wasip2/release/meridian_plugin_media_refresh.wasm ../crates/meridian-plugin-host/official/media-refresh.wasm",
+  "cp target/wasm32-wasip2/release/meridian_plugin_danmaku.wasm ../crates/meridian-plugin-host/official/danmaku.wasm",
+  "cp target/wasm32-wasip2/release/meridian_plugin_re0.wasm ../crates/meridian-plugin-host/official/re0.wasm",
+  "cp target/wasm32-wasip2/release/meridian_plugin_sandbox_probe.wasm ../crates/meridian-plugin-host/official/fixtures/sandbox-probe.wasm",
+]

@@ -1,0 +1,519 @@
+package meridian:plugin@1.0.0;
+
+interface types {
+    enum media-kind { movie, tv, anime }
+
+    record media-identity {
+        kind: media-kind,
+        source: string,
+        external-id: string,
+        title: string,
+        original-title: option<string>,
+        year: option<u16>,
+    }
+
+    record plugin-error {
+        code: string,
+        message: string,
+        retryable: bool,
+    }
+
+    record http-request {
+        method: string,
+        url: string,
+        headers: list<tuple<string, string>>,
+        body: option<list<u8>>,
+        timeout-ms: option<u32>,
+    }
+
+    record http-response {
+        status: u16,
+        headers: list<tuple<string, string>>,
+        body: list<u8>,
+    }
+
+    record search-query {
+        keyword: string,
+        kind: option<media-kind>,
+        imdb-id: option<string>,
+        tmdb-id: option<string>,
+        season: option<u32>,
+        episode: option<u32>,
+    }
+
+    /// A release found by `search-resources`. `magnet-or-url` is a magnet, a 115 share link,
+    /// or a link the plugin's `resolve` ui-action turns into one; the action receives
+    /// `{id, url, title, extra}` and returns the link (for paid shares, it unlocks them).
+    /// `share-code` marks a 115 share. `extra-json` may carry `seeders`, `info_hash`,
+    /// `unlock_points` (cost to unlock) and `unlocked`.
+    record search-candidate {
+        candidate-id: string,
+        title: string,
+        size-bytes: option<u64>,
+        resolution: option<string>,
+        source-tag: option<string>,
+        subtitle-tag: option<string>,
+        magnet-or-url: option<string>,
+        share-code: option<string>,
+        extra-json: option<string>,
+    }
+
+    record browse-page {
+        items-json: string,
+        next-cursor: option<string>,
+    }
+
+    record storage-entry {
+        remote-id: string,
+        name: string,
+        is-dir: bool,
+        size-bytes: u64,
+        pickcode: option<string>,
+        sha1: option<string>,
+    }
+
+    record subtitle-item {
+        id: string,
+        title: string,
+        language: string,
+        format: string,
+        score: f32,
+        download-token: string,
+    }
+
+    /// What a viewer watches; `season` and `episode` are set for series.
+    record danmaku-query {
+        kind: media-kind,
+        title: string,
+        original-title: option<string>,
+        year: option<u16>,
+        season: option<u32>,
+        episode: option<u32>,
+    }
+
+    /// A comment feed a plugin found for a `danmaku-query`.
+    record danmaku-source {
+        /// Platform label, e.g. `bilibili`.
+        platform: string,
+        /// Opaque reference the plugin reads back in `fetch-danmaku`.
+        token: string,
+        /// The feed returns the whole track at once; otherwise the host asks per time window.
+        whole-track: bool,
+    }
+
+    /// `mode`: 1 scrolling, 4 bottom, 5 top, 6 reverse.
+    record danmaku-item {
+        time-ms: u64,
+        mode: u8,
+        color-rgb: u32,
+        text: string,
+    }
+
+    record notification-message {
+        topic: string,
+        title: string,
+        body: string,
+        poster-url: option<string>,
+        level: string,
+    }
+
+    record sanitized-event {
+        topic: string,
+        occurred-at-rfc3339: string,
+        payload-json: string,
+    }
+}
+
+/// Outbound HTTP. The host rejects any URL whose host is not in the plugin's approved domains.
+interface host-http {
+    use types.{http-request, http-response, plugin-error};
+    send: func(req: http-request) -> result<http-response, plugin-error>;
+}
+
+/// Per-instance key/value store; clones never see each other's keys.
+interface host-kv {
+    use types.{plugin-error};
+    get: func(key: string) -> result<option<list<u8>>, plugin-error>;
+    set: func(key: string, val: list<u8>) -> result<_, plugin-error>;
+    delete: func(key: string) -> result<_, plugin-error>;
+}
+
+/// Reads secrets declared in `plugin.toml` `[permissions] secrets`; enumeration is impossible.
+interface host-secrets {
+    use types.{plugin-error};
+    get-secret: func(name: string) -> result<option<string>, plugin-error>;
+    /// Stores (`some`) or clears (`none`) a declared secret in the encrypted vault, e.g. OAuth
+    /// tokens a plugin obtained itself; later reads in the same call see the new value.
+    set-secret: func(name: string, value: option<string>) -> result<_, plugin-error>;
+}
+
+/// Meridian extension to DOC-05: the instance's non-secret settings as a JSON object.
+interface host-config {
+    get-config: func() -> string;
+}
+
+interface host-log {
+    log: func(level: string, message: string);
+}
+
+/// Meridian's own media libraries. Needs `library = ["read"]` in `plugin.toml`
+/// `[permissions]`; `set-library-cover` also needs `"cover"`.
+interface host-library {
+    use types.{plugin-error};
+
+    record library-info {
+        id: string,
+        name: string,
+        /// `movie`, `tv`, `anime` or `mixed`.
+        kind: string,
+        item-count: u32,
+        /// The cover currently set, if any.
+        has-cover: bool,
+    }
+
+    record library-artwork {
+        item-id: string,
+        title: string,
+        year: option<u16>,
+        /// Image id of the vertical poster, for `read-image`.
+        poster: option<string>,
+        /// Image id of the horizontal backdrop, for `read-image`.
+        backdrop: option<string>,
+    }
+
+    list-libraries: func() -> result<list<library-info>, plugin-error>;
+    /// Titles of a library that have artwork, most recently added first; the host caps `limit` at 100.
+    list-artwork: func(library-id: string, limit: u32) -> result<list<library-artwork>, plugin-error>;
+    /// The image as JPEG, scaled down by the host to at most `max-width` pixels wide.
+    read-image: func(image-id: string, max-width: u32) -> result<list<u8>, plugin-error>;
+    /// Sets the library's cover; `mime` is `image/jpeg`, `image/png`, `image/gif` or `image/webp`.
+    set-library-cover: func(library-id: string, mime: string, data: list<u8>) -> result<_, plugin-error>;
+}
+
+/// Read-only files from the `assets/` directory of the plugin package (fonts, textures).
+interface host-assets {
+    use types.{plugin-error};
+    /// `path` is relative to `assets/`, e.g. `fonts/title.otf`.
+    read-asset: func(path: string) -> result<list<u8>, plugin-error>;
+}
+
+interface search {
+    use types.{search-query, search-candidate, plugin-error};
+    search-resources: func(q: search-query) -> result<list<search-candidate>, plugin-error>;
+}
+
+interface browse {
+    use types.{browse-page, plugin-error};
+    list-categories: func() -> result<string, plugin-error>;
+    fetch-category: func(category-id: string, cursor: option<string>) -> result<browse-page, plugin-error>;
+}
+
+interface storage-driver {
+    use types.{storage-entry, plugin-error};
+    list-dir: func(remote-id: string, cursor: option<string>) -> result<tuple<list<storage-entry>, option<string>>, plugin-error>;
+    resolve-direct-url: func(remote-id: string, user-agent: string) -> result<string, plugin-error>;
+}
+
+/// A cloud drive that takes part in everything 115 does: browsing, ingest (recognize, rename,
+/// move, clean up, `.strm`), saving shares and playback. Meridian creates one storage account per
+/// enabled instance. Ids are opaque strings; `"0"` is the root folder.
+///
+/// Error codes with a meaning: `AUTH_EXPIRED` (sign in again), `RATE_LIMITED` (stop for now),
+/// `NOT_FOUND`. Messages are shown to the admin as they are.
+interface cloud-drive {
+    use types.{plugin-error};
+
+    record drive-account {
+        name: string,
+        is-vip: bool,
+        total-bytes: option<u64>,
+        used-bytes: option<u64>,
+    }
+
+    record drive-entry {
+        id: string,
+        /// Folder it is in, when the drive says so; `"0"` for the root.
+        parent-id: option<string>,
+        name: string,
+        is-dir: bool,
+        size-bytes: u64,
+        /// Last change, in Unix seconds.
+        modified-at: option<s64>,
+    }
+
+    record drive-folder {
+        id: string,
+        name: string,
+    }
+
+    record drive-page {
+        entries: list<drive-entry>,
+        total: u64,
+        /// Folders from below the root down to the listed one, itself included; empty when the
+        /// drive does not say, and Meridian then works it out with `stat-entry`.
+        path: list<drive-folder>,
+    }
+
+    record drive-link {
+        /// Its host must be one of the plugin's approved domains when `headers` is not empty.
+        url: string,
+        /// Request headers the link needs. With any, Meridian relays the stream itself;
+        /// without, players are redirected to `url`.
+        headers: list<tuple<string, string>>,
+        expires-in-secs: u32,
+    }
+
+    record share-page {
+        title: option<string>,
+        /// `id` is whatever `save-share` needs to save the entry.
+        entries: list<drive-entry>,
+        total: u64,
+    }
+
+    /// Who is signed in, and the space used; also serves as the connection test.
+    account: func() -> result<drive-account, plugin-error>;
+    /// Direct children of a folder, folders first. `offset` is a multiple of `limit`.
+    list-folder: func(folder-id: string, offset: u64, limit: u32) -> result<drive-page, plugin-error>;
+    stat-entry: func(id: string) -> result<drive-entry, plugin-error>;
+    /// Returns the id of the new folder, or of the one that already has this name.
+    create-folder: func(parent-id: string, name: string) -> result<string, plugin-error>;
+    /// Returns once the entries are in place.
+    move-entries: func(ids: list<string>, target-id: string) -> result<_, plugin-error>;
+    rename-entry: func(id: string, name: string) -> result<_, plugin-error>;
+    /// Moves the entries to the drive's recycle bin.
+    delete-entries: func(ids: list<string>) -> result<_, plugin-error>;
+    /// A link to the original file.
+    resolve-link: func(id: string, user-agent: string) -> result<drive-link, plugin-error>;
+    /// A link players open on their own, without `headers`; it may lead to a version the drive
+    /// converted. `none` plays the original through `resolve-link`.
+    playback-link: func(id: string, user-agent: string) -> result<option<drive-link>, plugin-error>;
+    /// One folder of a share; `share` is a link or the text it was pasted in.
+    list-share: func(share: string, passcode: option<string>, folder-id: string, offset: u64, limit: u32) -> result<share-page, plugin-error>;
+    /// Saves entries of a share into a folder; returns once they are there.
+    save-share: func(share: string, passcode: option<string>, ids: list<string>, target-id: string) -> result<_, plugin-error>;
+}
+
+interface metadata {
+    use types.{media-identity, media-kind, plugin-error};
+    search-media: func(keyword: string, kind: option<media-kind>, year: option<u16>) -> result<list<media-identity>, plugin-error>;
+    fetch-detail: func(external-id: string, kind: media-kind) -> result<string, plugin-error>;
+}
+
+interface naming {
+    use types.{plugin-error};
+    suggest-relative-path: func(media-context-json: string) -> result<string, plugin-error>;
+}
+
+interface subtitle-danmaku {
+    use types.{media-identity, subtitle-item, danmaku-query, danmaku-source, danmaku-item, plugin-error};
+    search-subtitles: func(media: media-identity, filename: string) -> result<list<subtitle-item>, plugin-error>;
+    download-subtitle: func(download-token: string) -> result<list<u8>, plugin-error>;
+    /// Finds the comment feeds of what is being watched; an empty list means no match.
+    match-danmaku: func(query: danmaku-query) -> result<list<danmaku-source>, plugin-error>;
+    /// Comments of `source` with `start-ms <= time-ms < end-ms` (the whole track when `whole-track`).
+    fetch-danmaku: func(source: danmaku-source, start-ms: u64, end-ms: u64) -> result<list<danmaku-item>, plugin-error>;
+}
+
+/// Fills in missing Simplified Chinese subtitles. The host reads the subtitle file, splits it
+/// into batches of cue texts and writes the result; the plugin only turns text into text.
+interface subtitle-translate {
+    use types.{plugin-error};
+
+    record subtitle-lines {
+        /// Language of `lines`: `zh-Hant`, `en`, `ja`, `ko`, or `und` when unknown.
+        source-language: string,
+        /// What is being watched: `{title, original_title, year, kind, season, episode,
+        /// episode_title}`; absent keys are unknown.
+        context-json: string,
+        /// Source lines just before this batch, for continuity; not to be translated.
+        preceding: list<string>,
+        /// Cue texts; a cue spanning several lines keeps them joined by `\n`.
+        lines: list<string>,
+    }
+
+    /// Returns exactly one Simplified Chinese text per input line, in the same order.
+    translate-lines: func(batch: subtitle-lines) -> result<list<string>, plugin-error>;
+}
+
+interface downloader {
+    use types.{plugin-error};
+    submit-task: func(url-or-magnet: string, save-subpath: string, tag: string) -> result<string, plugin-error>;
+    query-status: func(task-id: string) -> result<string, plugin-error>;
+}
+
+interface notifier {
+    use types.{notification-message, plugin-error};
+    deliver: func(msg: notification-message) -> result<_, plugin-error>;
+}
+
+interface task {
+    use types.{plugin-error};
+    run-scheduled: func(trigger-kind: string) -> result<string, plugin-error>;
+}
+
+interface event-hook {
+    use types.{sanitized-event, plugin-error};
+    on-event: func(evt: sanitized-event) -> result<_, plugin-error>;
+}
+
+/// A declarative visual theme; the host validates every value before use.
+interface theme {
+    use types.{plugin-error};
+    resolve-theme: func(mode: string) -> result<string, plugin-error>;
+}
+
+/// Declarative media-badge pack (e.g. Nuvio badges); the host validates every entry
+/// and proxies approved badge images through a bounded same-origin cache.
+interface media-badges {
+    use types.{plugin-error};
+    resolve-badges: func() -> result<string, plugin-error>;
+}
+
+interface ui-actions {
+    use types.{plugin-error};
+    handle-action: func(action-id: string, payload-json: string) -> result<string, plugin-error>;
+}
+
+/// Everything the host provides. Plugin worlds include this and export what they implement.
+world imports {
+    import host-http;
+    import host-kv;
+    import host-secrets;
+    import host-config;
+    import host-log;
+}
+
+/// Full surface; the host binds against it and loads only the exports a plugin has.
+world meridian-plugin {
+    include imports;
+    import host-library;
+    import host-assets;
+
+    export ui-actions;
+    export search;
+    export browse;
+    export storage-driver;
+    export cloud-drive;
+    export metadata;
+    export naming;
+    export subtitle-danmaku;
+    export subtitle-translate;
+    export downloader;
+    export notifier;
+    export task;
+    export event-hook;
+    export theme;
+    export media-badges;
+}
+
+world subtitle-translate-plugin {
+    include imports;
+    export subtitle-translate;
+    export ui-actions;
+}
+
+world notifier-plugin {
+    include imports;
+    export notifier;
+    export ui-actions;
+}
+
+world search-plugin {
+    include imports;
+    export search;
+    export ui-actions;
+}
+
+/// A search source that also has something to do on a schedule, such as a daily check-in.
+world search-task-plugin {
+    include imports;
+    export search;
+    export task;
+    export ui-actions;
+}
+
+world downloader-plugin {
+    include imports;
+    export downloader;
+    export ui-actions;
+}
+
+world subtitle-danmaku-plugin {
+    include imports;
+    export subtitle-danmaku;
+    export ui-actions;
+}
+
+world browse-plugin {
+    include imports;
+    export browse;
+}
+
+world task-plugin {
+    include imports;
+    export task;
+}
+
+world task-ui-plugin {
+    include imports;
+    export task;
+    export ui-actions;
+}
+
+/// Plugins that work on Meridian's media libraries, such as cover art generators.
+world library-plugin {
+    include imports;
+    import host-library;
+    import host-assets;
+    export task;
+    export ui-actions;
+}
+
+world event-hook-plugin {
+    include imports;
+    export event-hook;
+}
+
+world metadata-plugin {
+    include imports;
+    export metadata;
+}
+
+world naming-plugin {
+    include imports;
+    export naming;
+}
+
+world storage-driver-plugin {
+    include imports;
+    export storage-driver;
+    export ui-actions;
+}
+
+world cloud-drive-plugin {
+    include imports;
+    export cloud-drive;
+    export ui-actions;
+}
+
+world library-event-plugin {
+    include imports;
+    import host-library;
+    import host-assets;
+    export task;
+    export event-hook;
+    export ui-actions;
+}
+
+world theme-plugin {
+    include imports;
+    export theme;
+    export ui-actions;
+}
+
+world media-badges-plugin {
+    include imports;
+    import host-assets;
+    export media-badges;
+    export ui-actions;
+}

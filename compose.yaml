@@ -1,0 +1,77 @@
+# Meridian 部署编排（NAS / 任意 Linux 主机，x86_64 与 arm64 通用）
+# 用法：复制 .env.example 为 .env 按需修改后执行 `docker compose up -d`。
+name: meridian
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  meridian:
+    image: ${MERIDIAN_IMAGE:-alumos0804/meridian:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${MERIDIAN_PORT:-8080}:8080"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Asia/Shanghai}
+      DATABASE_URL: postgres://${POSTGRES_USER:-meridian}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-meridian}
+      MERIDIAN_MASTER_KEY: ${MERIDIAN_MASTER_KEY:-}
+      MERIDIAN_ALLOCATOR: ${MERIDIAN_ALLOCATOR:-auto}
+      MERIDIAN_LOCAL_ROOTS: ${MERIDIAN_LOCAL_ROOTS:-/app/cache,/strm,/media}
+      MERIDIAN_IMAGE: ${MERIDIAN_IMAGE:-alumos0804/meridian:latest}
+      MERIDIAN_UPDATER_URL: http://updater:8080
+      MERIDIAN_UPDATER_TOKEN: ${MERIDIAN_UPDATER_TOKEN:-}
+    volumes:
+      # 配置与主密钥 master.key（务必备份）
+      - ${MERIDIAN_CONFIG_DIR:-./data/config}:/app/data
+      # 图片与转码缓存
+      - ${MERIDIAN_CACHE_DIR:-./data/cache}:/app/cache
+      # 给外部播放器扫描的 .strm
+      - ${MERIDIAN_STRM_DIR:-./strm}:/strm
+      # NAS 本地影视，属主不会被修改
+      - ${MERIDIAN_MEDIA_DIR:-./media}:/media
+    devices:
+      # 没设 MERIDIAN_GPU_DEVICE 时只映射无害的 /dev/null，用 CPU 转码
+      - ${MERIDIAN_GPU_DEVICE:-/dev/null}:${MERIDIAN_GPU_DEVICE:-/dev/null}
+    labels:
+      # 只有带这个标签的容器会被 updater 更新
+      com.centurylinklabs.watchtower.enable: "true"
+    logging: *default-logging
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-meridian}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD（只用字母和数字）}
+      POSTGRES_DB: ${POSTGRES_DB:-meridian}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - ${MERIDIAN_POSTGRES_DIR:-./data/postgres}:/var/lib/postgresql
+    healthcheck:
+      test: pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}
+      interval: 5s
+    logging: *default-logging
+
+  # 可选的一键更新：在 .env 打开 COMPOSE_PROFILES 并设置令牌后才会启动。
+  # 只在控制台点击「更新」时重建 meridian 容器；接口不映射端口，用令牌鉴权。
+  updater:
+    image: nickfedor/watchtower:1.24
+    profiles: ["updater"]
+    restart: unless-stopped
+    environment:
+      WATCHTOWER_HTTP_API_ENDPOINTS: update
+      WATCHTOWER_HTTP_API_TOKEN: ${MERIDIAN_UPDATER_TOKEN:-}
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_CLEANUP: "true"
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    logging: *default-logging

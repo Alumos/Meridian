@@ -1,0 +1,25 @@
+.git/
+target/
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+references/
+.cargo/config.toml
+data/
+media/
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# 开发专用 ffprobe 容器包装（mise run ffprobe-image），不进入成品镜像构建上下文
+docker/
+scripts/
+
+# 用户文档静态站（独立于源码，不进入成品镜像构建上下文）
+wiki/
+wrangler.jsonc
+plugins/
+
+# 开发工具的本地工作区（含各自的编译产物），不进入成品镜像构建上下文
+.claude/

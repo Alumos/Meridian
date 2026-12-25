@@ -1,0 +1,1292 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meridian 使用文档</title>
+<meta name="description" content="Meridian 部署、初始化与日常使用文档">
+<link rel="icon" type="image/png" href="assets/brand/meridian-light-64.png" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/png" href="assets/brand/meridian-dark-64.png" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="assets/brand/meridian-light-192.png">
+<script>(()=>{const t=localStorage.getItem('meridian-wiki-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t})()</script>
+<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/docs.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <button class="icon-btn menu-btn" aria-label="目录"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <a class="brand" href="index.html"><img class="brand-mark theme-light" src="assets/brand/meridian-light-64.png" alt=""><img class="brand-mark theme-dark" src="assets/brand/meridian-dark-64.png" alt="">Meridian</a>
+    <nav class="topbar-nav">
+      <a href="#home" class="active">文档</a>
+      <a href="#faq">常见问题</a>
+      <button class="icon-btn" data-theme-toggle aria-label="切换深浅色">
+        <svg class="theme-light" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="theme-dark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<div class="docs-layout">
+<aside class="sidebar">
+  <button class="search-trigger" data-search><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>搜索文档<kbd>⌘K</kbd></button>
+  <div class="nav-group">
+    <h4>开始使用</h4>
+    <a href="#deploy">快速部署</a>
+    <a href="#setup">首次启动向导</a>
+    <a href="#connect">连接 115 与 TMDb</a>
+    <a href="#libraries">建立媒体库</a>
+    <a href="#players">连接播放器</a>
+  </div>
+  <div class="nav-group">
+    <h4>日常使用</h4>
+    <a href="#overview">概览仪表盘</a>
+    <a href="#now-playing">播放状态</a>
+    <a href="#assistant">助手</a>
+    <a href="#library-preview">媒体库预览</a>
+    <a href="#organize">入库与整理</a>
+    <a href="#tasks">任务记录</a>
+    <a href="#quality">洗版与重复清理</a>
+    <a href="#files">文件管理与分享入库</a>
+    <a href="#discover">发现与订阅</a>
+    <a href="#cinema">内置影院</a>
+    <a href="#automation">自动化</a>
+    <a href="#plugins">插件中心</a>
+  </div>
+  <div class="nav-group">
+    <h4>管理</h4>
+    <a href="#users">用户与权限</a>
+    <a href="#presets">预设与规则</a>
+    <a href="#settings">系统与凭据库</a>
+  </div>
+  <div class="nav-group">
+    <h4>运维</h4>
+    <a href="#doctor">系统体检</a>
+    <a href="#update">更新与备份</a>
+    <a href="#nas">NAS 目录与权限</a>
+    <a href="#faq">常见问题</a>
+  </div>
+</aside>
+
+<main class="doc">
+
+<!-- ================= home ================= -->
+<section id="home" data-title="使用文档">
+  <div class="doc-hero">
+    <div class="crumb">Meridian / 使用文档</div>
+    <h1>你想先完成什么？</h1>
+    <p class="lead">第一次使用，从「快速部署」往下走；已经在用，直接跳到对应功能。</p>
+  </div>
+  <div class="stage-grid">
+    <div class="stage">
+      <div class="stage-no">01</div>
+      <h3>部署并初始化</h3>
+      <p>起容器，走完向导，连上 115。</p>
+      <ol>
+        <li><a href="#deploy"><span>01</span>快速部署</a></li>
+        <li><a href="#setup"><span>02</span>首次启动向导</a></li>
+        <li><a href="#connect"><span>03</span>连接 115 与 TMDb</a></li>
+      </ol>
+    </div>
+    <div class="stage">
+      <div class="stage-no">02</div>
+      <h3>建库，然后看片</h3>
+      <p>指定目录，扫描入库，用网页或客户端播放。</p>
+      <ol>
+        <li><a href="#libraries"><span>01</span>建立媒体库</a></li>
+        <li><a href="#organize"><span>02</span>入库与整理</a></li>
+        <li><a href="#players"><span>03</span>连接播放器</a></li>
+      </ol>
+    </div>
+    <div class="stage">
+      <div class="stage-no">03</div>
+      <h3>让家里人一起用</h3>
+      <p>分账号、分媒体库、分播放小号。</p>
+      <ol>
+        <li><a href="#users"><span>01</span>用户与权限</a></li>
+        <li><a href="#cinema"><span>02</span>内置影院</a></li>
+        <li><a href="#discover"><span>03</span>发现与订阅</a></li>
+      </ol>
+    </div>
+    <div class="stage">
+      <div class="stage-no">04</div>
+      <h3>长期运行</h3>
+      <p>升级、备份、排查问题。</p>
+      <ol>
+        <li><a href="#update"><span>01</span>更新与备份</a></li>
+        <li><a href="#nas"><span>02</span>NAS 目录与权限</a></li>
+        <li><a href="#faq"><span>03</span>常见问题</a></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ================= deploy ================= -->
+<section id="deploy" data-title="快速部署">
+  <div class="crumb">开始使用</div>
+  <h1>快速部署</h1>
+  <p class="lead">Meridian 以 Docker 镜像发布在 Docker Hub：<code>alumos0804/meridian</code>，同时提供 <code>linux/amd64</code> 和 <code>linux/arm64</code>，无需登录即可拉取。一套部署只有两个容器：Meridian 本体和 PostgreSQL 18 数据库。管理后台、网页影院和 Emby 兼容接口共用同一个端口。</p>
+
+  <h2 id="deploy-tags">选哪个镜像标签</h2>
+  <ul>
+    <li><code>latest</code>：最新发布版，推荐使用。</li>
+    <li><code>x.y.z</code> 完整版本号：固定在某个版本，不会自动变化，控制台也不能一键更新。</li>
+    <li><code>edge</code>：手动构建的测试版，可能包含未验收的改动。</li>
+  </ul>
+
+  <h2 id="deploy-prepare">准备</h2>
+  <ul>
+    <li>一台 x86_64 或 arm64 的 Linux 主机或 NAS，装好 Docker 与 Docker Compose（群晖装 Container Manager 即可）。</li>
+    <li>主机能访问 115 网盘和 TMDb。</li>
+    <li>一个空闲端口，默认 <code>8080</code>。</li>
+    <li>知道运行 Meridian 的用户的 uid/gid：SSH 登录后执行 <code>id 用户名</code>。</li>
+  </ul>
+
+  <h2 id="deploy-compose">生成 compose.yaml</h2>
+  <p>填好表单，就会实时生成可以直接使用的 <code>compose.yaml</code>，你填的值会高亮显示。内容只在你的浏览器里生成，不会上传。</p>
+  <div class="gen">
+    <pre class="block" id="gen-output"><button class="copy">复制</button><code></code></pre>
+    <form class="gen-form" autocomplete="off" onsubmit="return false">
+      <fieldset>
+        <label class="field"><span>访问端口</span><input name="port" value="8080" inputmode="numeric"></label>
+        <div class="row2">
+          <label class="field"><span>PUID</span><input name="puid" value="1000" inputmode="numeric"></label>
+          <label class="field"><span>PGID</span><input name="pgid" value="1000" inputmode="numeric"></label>
+        </div>
+        <label class="field"><span>本地媒体目录</span><input name="dir_media" value="./media"></label>
+        <label class="check"><input type="checkbox" name="updater">控制台一键更新</label>
+      </fieldset>
+      <details>
+        <summary>更多选项</summary>
+        <label class="field"><span>镜像标签</span>
+          <select name="tag"><option value="latest">latest</option><option value="edge">edge</option></select>
+        </label>
+        <label class="field"><span>时区</span><input name="tz" value="Asia/Shanghai"></label>
+        <label class="field"><span>数据库密码（仅字母数字）</span>
+          <span class="inline"><input name="dbpass"><button type="button" class="mini" data-regen>重新生成</button></span>
+        </label>
+        <label class="field"><span>显卡硬件加速</span>
+          <select name="gpu"><option value="">不启用</option><option value="/dev/dri">启用（Intel / AMD）</option></select>
+        </label>
+        <label class="field"><span>配置与主密钥目录</span><input name="dir_config" value="./data/config"></label>
+        <label class="field"><span>图片与转码缓存目录</span><input name="dir_cache" value="./data/cache"></label>
+        <label class="field"><span>数据库目录</span><input name="dir_pg" value="./data/postgres"></label>
+        <label class="field"><span>STRM 输出目录</span><input name="dir_strm" value="./strm"></label>
+      </details>
+    </form>
+  </div>
+  <ol class="steps">
+    <li><strong>保存</strong>在服务器上建一个部署目录（例如 <code>/volume1/docker/meridian</code>），把生成的内容保存为其中的 <code>compose.yaml</code>；也可以直接粘贴进 Container Manager「项目」或 Portainer「Stack」。</li>
+    <li><strong>启动</strong><div class="cmd"><code>docker compose up -d</code><button class="copy">复制</button></div></li>
+    <li><strong>打开</strong>浏览器访问 <code>http://NAS地址:端口</code>，进入 <a href="#setup">首次启动向导</a>。想确认服务是否正常，可以访问 <code>/healthz</code>，返回 <code>{"status":"ok"}</code> 即为正常。</li>
+  </ol>
+  <div class="note warn">
+    <strong>数据库密码只在第一次初始化时生效</strong>
+    <p>PostgreSQL 只在数据目录为空时读取 <code>POSTGRES_PASSWORD</code>。部署之后再改 compose 里的密码，Meridian 会连不上数据库。生成器每次打开都会给一个新的随机密码，已经部署过的话，记得在 <span class="ui">更多选项</span> 里填回原来的密码。</p>
+  </div>
+
+  <h2 id="deploy-mounts">容器里的目录</h2>
+  <p>左边是容器内路径，保持不变；在后台设置里填写路径时，填的都是容器内路径。</p>
+  <div class="table-wrap"><table>
+    <tr><th>容器内路径</th><th>用途</th><th>建议</th></tr>
+    <tr><td><code>/app/data</code></td><td>应用配置与加密主密钥 <code>master.key</code></td><td>必选，放固态盘，务必备份</td></tr>
+    <tr><td><code>/app/cache</code></td><td>去重后的海报、剧照、缩略图、演员头像；转码好的分片，按 <a href="#players-transcode-cache">转码缓存</a> 的上限和保留时间自动清理</td><td>必选，可放机械盘</td></tr>
+    <tr><td><code>/strm</code></td><td><code>.strm</code> 播放文件与随片 <code>.nfo</code>、字幕、海报</td><td>需要外部媒体服务器扫库时使用</td></tr>
+    <tr><td><code>/media</code></td><td>NAS 本地影视根目录</td><td>管理本地影视或硬链接整理时使用；属主不会被修改</td></tr>
+  </table></div>
+  <p>需要让 Meridian 看到更多本地目录时，在 compose 里追加挂载卷，再在 <code>meridian</code> 的 <code>environment</code> 里列出全部目录，例如 <code>MERIDIAN_LOCAL_ROOTS: /app/cache,/strm,/media,/media2</code>，文件管理与目录选择器就能浏览到它。</p>
+
+  <h2 id="deploy-gpu">启用显卡硬件加速</h2>
+  <p>网页影院遇到浏览器放不了的片子会 <a href="#players-transcode">转码</a>，默认用 CPU。把显卡映射进 Meridian 容器后，缩放、色调映射和编码就交给显卡。支持 Intel 核显和 AMD 显卡，不支持 NVIDIA。</p>
+  <ol class="steps">
+    <li><strong>确认设备</strong>SSH 登录 NAS 执行下面的命令，能看到 <code>renderD128</code> 就可以用。<div class="cmd"><code>ls /dev/dri</code><button class="copy">复制</button></div></li>
+    <li><strong>映射进容器</strong>按你的部署方式选一种：
+      <ul>
+        <li>用上面的生成器：把 <span class="ui">更多选项</span> 里的 <span class="ui">显卡硬件加速</span> 选成 <span class="ui">启用</span>。</li>
+        <li>用仓库里的 <code>compose.yaml</code> 和 <code>.env</code>：在 <code>.env</code> 里加一行 <code>MERIDIAN_GPU_DEVICE=/dev/dri</code>。</li>
+        <li>已经部署好、<code>compose.yaml</code> 里没有 <code>devices</code>：在 <code>meridian</code> 服务下加上这两行，与 <code>volumes</code> 对齐。</li>
+      </ul>
+<pre class="block"><button class="copy">复制</button><code>    devices:
+      - /dev/dri:/dev/dri</code></pre></li>
+    <li><strong>重建容器</strong>一键更新不会改动 <code>compose.yaml</code>，改完要手动执行一次。<div class="cmd"><code>docker compose up -d</code><button class="copy">复制</button></div></li>
+    <li><strong>检查</strong>打开 <span class="ui">系统与凭据库</span> → <span class="ui">网页播放转码</span>，状态显示 <span class="ui">硬件</span> 就说明显卡可用；用不了时，<span class="ui">显卡</span> 一行会写明原因。</li>
+  </ol>
+  <p>驱动已经包含在镜像里，NAS 上不用另外安装。<code>/dev/dri</code> 的访问权限由容器启动时自动处理，不需要改 <code>PUID</code>、<code>PGID</code>，也不需要特权模式。有多块显卡时会依次检测，用第一块可用的；想指定其中一块，在 <code>meridian</code> 的 <code>environment</code> 里加 <code>MERIDIAN_RENDER_DEVICE: /dev/dri/renderD129</code>。</p>
+  <div class="note warn">
+    <strong>没有这个设备就不要启用</strong>
+    <p>主机上没有 <code>/dev/dri</code> 时映射它，容器会无法启动。</p>
+  </div>
+</section>
+
+<!-- ================= setup ================= -->
+<section id="setup" data-title="首次启动向导">
+  <div class="crumb">开始使用</div>
+  <h1>首次启动向导</h1>
+  <p class="lead">第一次打开 <code>http://NAS地址:端口</code> 会自动进入「Meridian 首次部署向导」，五步完成初始化。向导完成前，其他页面都不可用。</p>
+  <ol class="steps">
+    <li><strong>使用场景</strong>选择交付方式：<span class="ui">内置 Web 影院 + Emby 直连</span>、<span class="ui">外部媒体服务器协同</span> 或 <span class="ui">混合双模（全部启用）</span>；再选择片源：<span class="ui">115 网盘为主</span>、<span class="ui">本地 / NAS 目录</span>、<span class="ui">已有 STRM 媒体库</span> 或 <span class="ui">115 + 本地混合</span>。</li>
+    <li><strong>管理员</strong>创建超级管理员账号，密码至少 8 位。这个账号同时用于网页登录和 Emby 客户端登录。</li>
+    <li><strong>115 与密钥</strong>绑定 115 账号（见 <a href="#connect-115">连接 115</a>），可选填 TMDb 密钥。所有凭据都会加密后保存。</li>
+    <li><strong>预设与目录</strong>确认命名模板、分类目录、洗版优先级和 115 风控护号四项预设；可选填 115 待整理目录与整理目标根目录的 CID。选定的分类规则会自动生成对应的媒体库。</li>
+    <li><strong>确认启动</strong>核对全部配置后点击初始化，完成后自动登录进入控制台。</li>
+  </ol>
+  <div class="note tip">
+    <strong>不确定怎么选？</strong>
+    <p>交付方式选 <span class="ui">内置 Web 影院 + Emby 直连</span>，片源选 <span class="ui">115 网盘为主</span>，预设保持推荐值。这些之后都能在后台修改。</p>
+  </div>
+  <div class="note warn">
+    <strong>管理员密码请妥善保存</strong>
+    <p>目前没有找回管理员密码的入口。</p>
+  </div>
+
+  <h2 id="setup-cid">CID 是什么</h2>
+  <p>CID 是 115 文件夹的编号。在 115 网页版打开对应文件夹，地址栏里 <code>cid=</code> 后面的数字就是它。根目录的 CID 是 <code>0</code>，Meridian 不允许把根目录当作整理目录，以防误操作整盘文件。</p>
+</section>
+
+<!-- ================= connect ================= -->
+<section id="connect" data-title="连接 115 与 TMDb">
+  <div class="crumb">开始使用</div>
+  <h1>连接 115 与 TMDb</h1>
+  <p class="lead">115 是片源，TMDb 提供海报、简介、演职员等元数据。两者都能在向导里配置，之后也能随时在后台补充或更换。</p>
+  <figure class="shot"><a href="assets/shots/storage.jpg" target="_blank" rel="noopener"><img src="assets/shots/storage.jpg" alt="网盘号池管理" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+
+  <h2 id="connect-115">115 网盘</h2>
+  <p>入口：侧边栏 <span class="ui">网盘号池管理</span> → <span class="ui">新增 115 账号授权</span>。支持三种方式：</p>
+  <ul>
+    <li><strong>扫码登录</strong>：支持 18 种客户端通道，会标注已占用通道。同一 115 账号在已占用的通道上重新扫码，会直接刷新这个账号的凭据，媒体库和账号设置保持不变，Cookie 失效后用这种方式重新登录即可。正常状态下，同一 115 账号绑定的多个通道会在播放时自动均衡；触发风控或验证码时会直接停止。</li>
+    <li><strong>OpenAPI 扫码授权</strong>：走 115 官方开放平台授权，支持令牌过期时自动续期并写回凭据库，也是本地文件上传到 115 所需的通道。</li>
+    <li><strong>手填 Cookie / Token</strong>：已有凭据时直接粘贴。</li>
+  </ul>
+  <p>点账号名称旁的铅笔图标可以重命名，用插件接入的网盘也一样。</p>
+  <p>每个 115 账号可以指定角色：</p>
+  <div class="table-wrap"><table>
+    <tr><th>角色</th><th>用途</th></tr>
+    <tr><td><span class="ui">主存储账号</span></td><td>存放片源、执行整理和转存的账号</td></tr>
+    <tr><td><span class="ui">播放分流池</span></td><td>播放时轮流取直链，分摊单个账号的请求压力</td></tr>
+    <tr><td><span class="ui">备用小号</span></td><td>平时不参与，需要时启用</td></tr>
+  </table></div>
+  <p>账号卡片会显示风控状态：<span class="ui">风控正常</span>、<span class="ui">半开试探中</span>、<span class="ui">风控熔断中</span>。触发熔断后 Meridian 会自动暂停对该账号的请求，冷却后先少量试探，恢复正常再放开，不需要手动干预。</p>
+
+  <h2 id="connect-tmdb">TMDb</h2>
+  <p>入口：<span class="ui">系统与凭据库</span> → <span class="ui">TMDb 刮削</span>。在 <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">TMDb 账号设置 → API</a> 申请密钥，填 API v3 Key 或 Read Access Token 均可。</p>
+  <ul>
+    <li><span class="ui">元数据语言</span>：简体中文、繁体中文、日本語等。</li>
+    <li><span class="ui">API 地址</span> 与 <span class="ui">图片 CDN</span>：访问 TMDb 不畅时，可以改成可用的反代地址。</li>
+  </ul>
+  <p>识别和整理入库都要用到 TMDb，没有配置时无法整理，<a href="#discover">发现与订阅</a> 也无法使用。</p>
+
+  <h2 id="connect-ratings">IMDb 与烂番茄评分</h2>
+  <p>作品详情页会并排显示 IMDb、烂番茄和 TMDB 的评分，点 IMDb 或 TMDB 的标识可以打开对应页面。</p>
+  <ul>
+    <li><strong>IMDb</strong>：不用设置。Meridian 每天从 IMDb 官方下载一次公开评分数据（约 9 MB，仅限个人非商业使用），更新片库里所有带 IMDb 编号的作品；新入库的作品通常在一刻钟内补上。</li>
+    <li><strong>烂番茄</strong>：显示影评人新鲜度，需要一个免费的 MDBList 密钥。在 <a href="https://mdblist.com/preferences/" target="_blank" rel="noopener">mdblist.com 的 Preferences</a> 页面生成，填到 <span class="ui">系统与凭据库</span> → <span class="ui">烂番茄评分</span>，保存时会检查密钥是否有效。评分在打开详情页时获取，保留 7 天；免费密钥每天可以查询 1000 次。想提前补全整个片库，可以在 <a href="#automation">自动化</a> 里开启「补全评分」，它每次请求查询 200 部；MDBList 建议按需查询，所以这个工作流默认关闭。</li>
+  </ul>
+  <p>没有收录评分的作品不显示对应的分数。</p>
+
+  <h2 id="connect-proxy">网络代理（可选）</h2>
+  <p>入口：<span class="ui">系统与凭据库</span> → <span class="ui">网络代理</span>。NAS 上已有 HTTP 或 SOCKS5 代理时，填入地址（例如 <code>http://192.168.1.2:7890</code>）并开启，保存后立即生效，不用重启。代理需要认证时填写用户名和密码，密码加密保存在凭据库。</p>
+  <p>走代理的请求：TMDb 接口和图片、IMDb 评分数据、MDBList、Bangumi、AI 助手、插件联网、检查更新。分流交给代理自己的规则。以下请求始终直连：</p>
+  <ul>
+    <li>115 的接口和播放直链；</li>
+    <li>局域网和本机地址，以及 <code>updater</code> 这类单段主机名的容器服务。</li>
+  </ul>
+  <p>点 <span class="ui">测试连通</span> 会用已保存的设置访问一次 TMDb，显示是否经过代理和耗时。</p>
+
+  <h2 id="connect-ai">AI 辅助识别（可选）</h2>
+  <p>入口：<span class="ui">系统与凭据库</span> → <span class="ui">AI 助手</span>。填写任意兼容 OpenAI 协议的接口地址和密钥后，可以在线拉取模型列表并选择模型。可开启的能力：</p>
+  <ul>
+    <li><span class="ui">疑难片名自动 AI 识别</span>：常规规则识别不出的文件名，交给 AI 推断，结果会再经 TMDb 校验，避免凭空编造。</li>
+    <li><span class="ui">缺少中文元数据时自动翻译</span>、<span class="ui">翻译演职员姓名</span>。</li>
+    <li><span class="ui">思考强度</span>、<span class="ui">最低置信度</span>、<span class="ui">超时（秒）</span>：在准确度和速度之间取舍。</li>
+  </ul>
+  <p>配置好的模型同时用于 <a href="#assistant-ai">助手</a> 的问答。</p>
+</section>
+
+<!-- ================= libraries ================= -->
+<section id="libraries" data-title="建立媒体库">
+  <div class="crumb">开始使用</div>
+  <h1>建立媒体库</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">媒体库目录</span>。媒体库决定“文件从哪里来、整理到哪里去、以什么方式交付”。</p>
+  <figure class="shot"><a href="assets/shots/libraries.jpg" target="_blank" rel="noopener"><img src="assets/shots/libraries.jpg" alt="媒体库目录" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+
+  <h2 id="libraries-dirs">默认工作目录</h2>
+  <p>推荐三目录分流：一个<strong>待整理目录</strong>放新下载或新转存的文件，一个<strong>整理目标根目录</strong>放整理好的片库，各分库再在目标根目录下按分类细分。设置一次全局默认值后，各个分库会自动继承；单个分库也可以单独绑定自己的待整理目录和目标目录，清空后恢复继承。</p>
+  <p>三个目录显示在页面顶部，点 <span class="ui">默认目录</span> 修改；<span class="ui">自动创建</span> 会在网盘根目录建好一套推荐的目录。115 账号共用一套默认目录；用插件接入的网盘（如 <a href="#plugins-quark">夸克网盘</a>）各有自己的一套，在同一个窗口里选择账号后分别设置。</p>
+
+  <h2 id="libraries-create">从分类预设生成媒体库</h2>
+  <p>点击 <span class="ui">按当前分类预设同步媒体库</span>，会按 <a href="#presets">预设与规则</a> 里的分类目录一次性生成电影、剧集、动画等细分媒体库。调整分类预设后再点一次即可同步。</p>
+
+  <h2 id="libraries-mode">交付方式</h2>
+  <p>不论选哪种方式，Meridian 里的作品和写出的 STRM/NFO 都按整理规则命名、分目录存放。整理方式决定的只有一件事：要不要动你的原文件。每个媒体库单独设置，扫描、重新识别和工作流都按它执行：</p>
+  <div class="table-wrap"><table>
+    <tr><th>方式</th><th>适用场景</th></tr>
+    <tr><td><span class="ui">网盘自动整理</span></td><td>在网盘内把文件重命名、移动到目标目录</td></tr>
+    <tr><td><span class="ui">网盘文件不动</span></td><td>文件已经整理好，或不希望 Meridian 移动、改名网盘里的文件；认不出的文件也留在原处</td></tr>
+    <tr><td><span class="ui">本地硬链接</span></td><td>NAS 本地文件，原文件保持做种，整理目录用硬链接，不额外占空间（源与目标需在同一存储卷）</td></tr>
+    <tr><td><span class="ui">本地拷贝</span></td><td>NAS 本地文件，跨存储卷时使用</td></tr>
+  </table></div>
+
+  <h2 id="libraries-scan">扫描入库</h2>
+  <p>在 <span class="ui">扫描入库</span> 选择扫描来源：</p>
+  <ul>
+    <li><span class="ui">按已绑定媒体库扫描</span>：扫描各库绑定的待整理目录。</li>
+    <li><span class="ui">网盘指定目录</span>：临时扫描某个网盘文件夹。</li>
+    <li><span class="ui">115 生活事件增量捕获</span>：只处理 115 最近新增的文件，适合日常追新。</li>
+    <li><span class="ui">本地挂载目录</span>：扫描 <code>/media</code> 或其他已挂载目录。</li>
+  </ul>
+  <p>再选择执行模式：</p>
+  <ul>
+    <li><span class="ui">模拟预览</span>：只看识别结果，不改动任何文件。第一次使用强烈建议先跑一遍。</li>
+    <li>扫描目录时，未变化的已入库视频不会占用每批的处理名额，不需要额外设置。新发现的外挂字幕会让对应视频重新进入处理。</li>
+    <li><span class="ui">正式入库</span>：识别并加入媒体库，文件按各媒体库的 <a href="#libraries-mode">整理方式</a> 处理；认不出的文件按设置放进未识别目录。</li>
+  </ul>
+  <p>扫描进度会实时显示在 <a href="#tasks">任务记录</a> 页面，结果在 <a href="#organize">入库与整理</a> 查看。</p>
+</section>
+
+<!-- ================= players ================= -->
+<section id="players" data-title="连接播放器">
+  <div class="crumb">开始使用</div>
+  <h1>连接播放器</h1>
+  <p class="lead">Meridian 自己就是媒体服务器：网页影院和 Emby 兼容接口共用部署时的同一个端口。片子留在 115，播放时由 Meridian 签发直链，客户端直接从 115 读取。</p>
+
+  <h2 id="players-web">网页影院</h2>
+  <p>浏览器打开 <code>http://NAS地址:端口/cinema</code>，用 Meridian 账号登录即可。普通家庭成员登录后会直接进入影院。详见 <a href="#cinema">内置影院</a>。</p>
+
+  <h2 id="players-emby">Emby 客户端与 Infuse</h2>
+  <p>Meridian 实现了 Emby 协议的常用子集，Emby 官方客户端、Infuse 等支持 Emby 协议的播放器都可以直接连接：</p>
+  <div class="table-wrap"><table>
+    <tr><th>项目</th><th>填写</th></tr>
+    <tr><td>服务器类型</td><td>Emby</td></tr>
+    <tr><td>服务器地址</td><td><code>http://NAS地址</code></td></tr>
+    <tr><td>端口</td><td>部署时的访问端口，默认 <code>8080</code></td></tr>
+    <tr><td>用户名 / 密码</td><td>Meridian 的账号密码</td></tr>
+  </table></div>
+  <figure class="shot"><a href="assets/shots/players-emby.jpg" target="_blank" rel="noopener"><img src="assets/shots/players-emby.jpg" alt="Emby / Jellyfin 客户端直连参数" width="1360" height="880" loading="lazy" decoding="async"></a></figure>
+  <p>每个账号能看到哪些媒体库、走哪个 115 播放小号，都在 <a href="#users">用户与权限</a> 里设置。</p>
+  <p>客户端的详情页会显示演职人员（带头像，点进去能看到这个人在库里的其他作品）、分辨率与 HDR 类型、音轨和字幕信息，以及 TMDb、IMDb、豆瓣、Bangumi 外部链接。「更多类似」按共同的类型和演员，从你的媒体库里挑选。</p>
+  <p>Emby 客户端可收藏或取消收藏电影、剧集、季和单集，也可标记已看或未看。状态按账号保存；同一 Meridian 账号的电影和剧集收藏与网页影院同步。</p>
+  <p>库里有两部以上同系列电影时，客户端首页会多出一个 <span class="ui">合集</span> 媒体库，每个系列是一个合集，里面的电影按上映年份排列。</p>
+  <div class="note warn">
+    <strong>从客户端删除会清理源文件</strong>
+    <p>直接连接 Meridian 的 Emby 客户端可发起删除，只有超级管理员能执行，不能删除整个媒体库。自有 115 文件和符合清理条件的影片目录移入 115 回收站；分享入库不会删除 115 资源。本地直接入库的 NAS 视频也会删除，同时清理该媒体的 STRM、相关文件、空目录、整理和入库记录，以及不再被引用的图片缓存。不会递归删除 NAS 目录，仍在被其他条目使用的资源会保留。每次删除都会在 <a href="#tasks">任务记录</a> 留下一条记录，写明删了什么、由谁从哪个客户端发起，以及删除的网盘文件、本地文件和图片数量；删除失败时记录原因。</p>
+  </div>
+  <h3 id="players-mediainfo">媒体信息</h3>
+  <p>详情页里的视频编码、分辨率、宽高比、码率、HDR 类型，音轨的语言、编码、声道布局，以及内封字幕，都来自对文件的探测。探测要先向 115 申请一次直链，再读取文件开头的几 MB，所以 Meridian 不会一次性探测整个库：</p>
+  <ul>
+    <li><strong>播放后顺带探测</strong>：播放过一部还没探测的影片后，Meridian 会等播放结束，再用这次已经拿到的直链在后台探测，不额外申请直链，也不和播放器抢连接。下次打开详情页就能看到完整信息。</li>
+    <li><strong>新入库整批完成后自动探测</strong>：在 <a href="#automation">自动化</a> 的「新入库后自动探测」卡片开启后，单次扫描、115 动态或分享（含多批续扫）整批全部入库完成时，Meridian 只把本批新入库的文件汇总排队探测，不会触碰存量待探测剧集；该卡片也可单独勾选是否包含分享入库文件。</li>
+    <li><strong>定时补全存量</strong>：在 <a href="#automation">自动化</a> 打开「补全媒体信息」工作流即可查看当前已探测 / 待探测 / 失败数量，点进节点可调整每次探测上限（1–5000 个，默认 100）、并发数（最多 3 个）、两次申请 115 直链的最短间隔（最低 0.5 秒）、是否包含分享入库影片及每日触发时间（该并发与间隔同样作用于入库后自动探测）。遇到 115 限流、验证码或风控冷却时立即停止，剩下的下次继续；已经探测过的同一文件（按 SHA1）直接复用结果，不再访问 115。</li>
+  </ul>
+  <p>115 的 CDN 偶尔会断开连接或拒绝某条直链，这时 Meridian 会换一条新直链再试一次；仍然失败的文件留在待探测里，下次继续，不算探测失败。只有文件本身无法读取（格式损坏、不完整）才记为失败，失败原因写在任务记录的结果里。要重新探测失败的文件，在「补全媒体信息」卡片的失败数量旁点 <span class="ui">重试</span>：失败的文件回到待探测，工作流立即运行一次。</p>
+  <p>还没探测的影片，客户端先显示从文件名识别出的分辨率、视频编码、HDR 类型和音频编码，探测完成后换成完整信息。蓝光 ISO 原盘镜像由 Meridian 直接读取光盘里的播放列表：以时长最长的正片播放列表为准，得到时长、章节，以及视频编码、分辨率、帧率、HDR / 杜比视界、各音轨的编码和语言、PGS 字幕语言；光盘信息分辨不出的杜比全景声、DTS:X、HDR10+ 和多声道的具体声道数，沿用文件名里的标注。DVD 镜像和无法解析的镜像仍按文件名显示，记为探测失败。</p>
+  <div class="note">
+    <strong>Jellyfin 客户端</strong>
+    <p>协议层同时兼容 Emby 与 Jellyfin 的路径，但目前主要按 Emby 客户端验证。Jellyfin 客户端如果遇到不兼容的接口，请改用 Emby 客户端或 Infuse。</p>
+  </div>
+
+  <h2 id="players-strm">交给外部 Emby / Jellyfin 扫库</h2>
+  <p>如果你已经有一套 Emby 或 Jellyfin，可以让它把 Meridian 生成的 STRM 目录当作媒体库扫描：</p>
+  <ol class="steps">
+    <li><strong>开启生成</strong>进入 <span class="ui">系统与凭据库</span> → <span class="ui">存储与 STRM</span>，打开 <span class="ui">整理时自动生成 STRM 与元数据</span>。Meridian 会把 <code>.strm</code>、<code>.nfo</code>、字幕和海报写入 <code>/strm</code>。</li>
+    <li><strong>填写 STRM 访问地址</strong>填外部媒体服务器访问 Meridian 用的地址，例如 <code>http://192.168.1.10:8080</code>（NAS 的局域网 IP 加部署时的访问端口）。播放器读到 <code>.strm</code> 后会请求这个地址，再由 Meridian 跳转到 115 直链。留空时写入 <code>http://127.0.0.1:8080</code>，只有和 Meridian 处在同一网络环境的程序才能访问。</li>
+    <li><strong>重写已有文件</strong>修改地址后点击 <span class="ui">为已入库影片生成</span>，已有的 <code>.strm</code> 会按新地址重写。</li>
+    <li><strong>挂载给媒体服务器</strong>把主机上的 STRM 目录挂载进 Emby/Jellyfin 容器，新建媒体库指向它。</li>
+  </ol>
+
+  <h2 id="players-codec">编码兼容</h2>
+  <p>Emby 客户端、Infuse 和外部播放器始终是原画直连，能不能放取决于播放器自己的解码能力。网页影院优先直连，浏览器放不了时由 Meridian 转码。</p>
+  <ul>
+    <li>音轨：浏览器普遍能解 AAC、MP3、Opus、FLAC，解不了 TrueHD 和 DTS（含 DTS-HD MA），AC3 / E-AC3 多数也不行。遇到这类音轨时画面不动，只把声音转成 AAC 双声道。想听无损或多声道音轨，请用外部播放器。</li>
+    <li>视频：HEVC 和杜比视界要看浏览器和显卡；Safari 不能直接打开 MKV。放不了的视频会转成 H.264。</li>
+    <li>ISO 原盘镜像不能在网页里播放，也不转码。请用 Infuse 等客户端，或复制链接到 VLC、IINA 播放。</li>
+  </ul>
+
+  <h2 id="players-transcode">网页播放转码</h2>
+  <p>浏览器能直接放的影片仍然走直连，不占用 NAS。需要转码时，数据会经过 NAS：从 115 或本地读取原片，转好后再发给浏览器，所以会用到 NAS 的 CPU（或显卡）和上行带宽。</p>
+  <ul>
+    <li><strong>HDR 转 SDR</strong>：HDR10、HLG 影片重新编码时会做色调映射，在普通屏幕上颜色正常，不会发灰。</li>
+    <li><strong>画质可选</strong>：在播放器里选 <a href="#cinema-quality">画质</a>、码率和帧率，网速不够时可以调低。</li>
+    <li><strong>提前转码</strong>：在家播放时一口气转到这一集结尾，之后从硬盘直接发给播放器，拖动进度条也不用等。在外网只提前转大约 48 秒，够用就暂停。暂停播放超过 10 分钟（外网 1 分钟）就停止转码，继续播放时接着转。转码期间内存会增加几百 MB，4K 影片更多，停止后释放。</li>
+    <li><strong>硬件加速</strong>：映射显卡后自动启用，见 <a href="#deploy-gpu">启用显卡硬件加速</a>。显卡处理不了的步骤会自动改用 CPU，例如 HLG 和杜比视界 Profile 5 的色调映射。<span class="ui">正在转码</span> 会显示当前影片由显卡还是 CPU 处理；核显转得比播放快，所以占用率会时高时低，平均不高是正常的。只用 CPU 时，4K HDR 影片对多数 NAS 比较吃力，可以把画质选低一档，或者用客户端播放。</li>
+  </ul>
+  <p>开关在 <span class="ui">系统与凭据库</span> → <span class="ui">网页播放转码</span>。<span class="ui">同时转码</span> 限制最多几部影片一起转，默认 2 部，到上限时新的播放会提示稍后再试。图形字幕（PGS、VobSub）可以在安卓客户端转码播放时选择，由服务器烧录到画面里，换一条或关掉要重新转码；网页播放器暂不支持。</p>
+
+  <h3 id="players-transcode-cache">转码缓存</h3>
+  <p>转好的分片存在图片缓存目录（<code>/app/cache</code>）的 <code>transcode</code> 文件夹里。同一部影片、同样的画质和音轨再播放时直接使用，往回拖、暂停后继续、换一台设备接着看，都不用重新转码。</p>
+  <ul>
+    <li><span class="ui">缓存上限</span>：默认 20 GB。超出时先删除最久没看的影片，正在播放的不删；磁盘剩余空间不足 2 GB 时也按已满处理。缓存满了以后，在家播放也只提前转 48 秒。</li>
+    <li><span class="ui">保留时间</span>：最后一次播放后保留几天，默认 3 天，到期自动删除。</li>
+    <li>选 <span class="ui">不保留</span> 时，只留播放需要的几十秒，看过的分片随即删除，关掉播放器后全部删除。</li>
+  </ul>
+  <p>转码分片会持续写入硬盘：1080p 每小时约 4 GB，只转换封装的 4K 影片每小时可达 30 GB。<code>/app/cache</code> 在固态硬盘上时，可以单独把一块机械盘挂到 <code>/app/cache/transcode</code>。</p>
+
+  <h3 id="players-transcode-lan">在外网转码</h3>
+  <p>在家里播放，需要时直接转码。在外网，影片先走直连，不经过 NAS；浏览器放不了，或者你在 <span class="ui">画质</span> 里选了要转码的档位时，播放器会提醒可能产生大量上行流量，确认后才开始。确认一直有效到关掉播放器；播放途中离开家也会重新询问。不需要提醒时，关掉 <span class="ui">外网转码前先确认</span>。</p>
+  <p>Meridian 自动判断你是不是在家，用域名加端口访问也能识别：</p>
+  <ul>
+    <li>请求经过的地址全是内网地址，就是在家。通过家里的 VPN 连回来、拿到内网地址的设备也算。</li>
+    <li>看到公网地址时，和你正在访问的域名解析出的地址比较。公网 IPv4 相同，或在同一个 IPv6 /64 网段，就是在家。</li>
+    <li>以上都认不出时，由浏览器测到 Meridian 的延迟，低于 5 毫秒也当作在家。</li>
+  </ul>
+  <p><span class="ui">网页播放转码</span> 卡片的 <span class="ui">当前连接</span> 会显示判断结果、看到的地址和延迟。在家却没有显示 <span class="ui">局域网</span> 时，先检查反向代理有没有传客户端 IP，例如 nginx 需要 <code>proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;</code>；也可以直接用 NAS 的内网 IP 访问。</p>
+</section>
+
+<!-- ================= overview ================= -->
+<section id="overview" data-title="概览仪表盘">
+  <div class="crumb">日常使用</div>
+  <h1>概览仪表盘</h1>
+  <p class="lead">登录后的首页，一眼看清片库有多大、机器吃不吃力、115 账号是否正常，再看有没有事情要处理。</p>
+  <figure class="shot"><a href="assets/shots/overview.jpg" target="_blank" rel="noopener"><img src="assets/shots/overview.jpg" alt="概览仪表盘" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+  <ul>
+    <li><strong>片库</strong>：电影、剧集、动画和媒体库的数量，以及全部媒体文件的总容量。</li>
+    <li><span class="ui">CPU</span>：Meridian 和整机的占用，都按整机百分比计算，曲线是最近 5 分钟。</li>
+    <li><span class="ui">内存</span>：Meridian 和 PostgreSQL 两个容器各自的占用，下方是整机内存。PostgreSQL 的占用要求 Meridian 用超级用户连接数据库，默认部署就是这样；读不到的项目不显示。</li>
+    <li><span class="ui">115 账号</span>：每个账号的风控状态和今日播放流量，需要留意的排在前面。</li>
+    <li><span class="ui">待处理</span>：失败的任务、等待人工匹配的文件和失效的分享，点一下跳到对应页面。没有问题时不显示。完整检查见 <a href="#doctor">系统体检</a>。</li>
+    <li><span class="ui">进行中</span>：正在执行的任务和下载的实时进度。没有任务时不显示。</li>
+    <li><span class="ui">磁盘</span>：配置、图片缓存、STRM 和本地媒体所在磁盘的剩余空间，在同一块盘上的合并成一行。</li>
+    <li><span class="ui">最近入库</span>：新入库作品的海报，会自己缓缓流动。鼠标停上去就暂停，也可以直接滑动，停手片刻后继续。</li>
+  </ul>
+
+  <h2 id="overview-search">全局搜索</h2>
+  <p>在任意页面按 <kbd>⌘K</kbd>（Windows 和 Linux 是 <kbd>Ctrl K</kbd>），或点侧边栏顶部的 <span class="ui">搜索</span>，可以直接跳到某个页面、打开某部影片，或切换外观。用方向键选择，回车打开。</p>
+
+  <h2 id="overview-appearance">外观</h2>
+  <p>点侧边栏底部用户名旁的图标，可以选跟随系统、浅色、深空或纯黑。旧设备上觉得卡顿时，关掉同一菜单里的 <span class="ui">玻璃效果</span>。</p>
+</section>
+
+<!-- ================= now-playing ================= -->
+<section id="now-playing" data-title="播放状态">
+  <div class="crumb">日常使用</div>
+  <h1>播放状态</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">播放状态</span>（仅管理员）。列出此刻谁在看什么，每 3 秒刷新一次。</p>
+  <ul>
+    <li><strong>影片</strong>：海报、片名和集数，点片名打开详情；进度条显示看到哪里。</li>
+    <li><strong>状态</strong>：播放中、已暂停，或刚开始请求、还没回报进度的起播中。客户端停止播放后，记录会在几分钟内消失。</li>
+    <li><strong>观看者</strong>：Meridian 用户名、客户端和设备（如 Infuse、网易爆米花、Chrome · macOS），以及访问 IP。经过反向代理时，显示代理转发的真实地址。</li>
+    <li><strong>线路</strong>：这次播放用的网盘账号，以及播放方式：直链 302、分享直链、借号秒传、网盘直链、本地文件，或转码（附带分辨率和码率）。</li>
+  </ul>
+  <p>播放状态只保存在内存里，重启服务后从空白开始。</p>
+</section>
+
+<!-- ================= assistant ================= -->
+<section id="assistant" data-title="助手">
+  <div class="crumb">日常使用</div>
+  <h1>助手</h1>
+  <p class="lead">入口：侧边栏顶部、Meridian 图标旁的 <span class="ui">助手</span>（仅管理员）。用对话的方式完成 <a href="#plugins-telegram">Telegram 机器人</a> 能做的所有事；接入了 AI 模型后，还可以直接提问、让它读日志帮你排查问题。</p>
+  <ul>
+    <li><strong>网盘分享链接</strong>：粘贴链接（带访问码的整段分享文字也可以），列出分享内容后选 <span class="ui">转存入库</span> 或 <span class="ui">分享入库</span>。接入了 <a href="#plugins-quark">夸克网盘</a> 时也认夸克的分享链接，存进夸克自己的待整理目录，只能转存入库。同一条分享只能处理一次，在别的窗口里也一样。</li>
+    <li><strong>磁力链和 ed2k</strong>：一条消息可以带多个链接，优先交给 <a href="#plugins-offline115">115 离线下载</a>，完成后自动整理入库。</li>
+    <li><strong>入库卡片</strong>：在某个对话里转存、分享入库或离线下载后，之后 24 小时内的新入库会以带海报的卡片发到这个对话，内容与 <a href="#plugins-telegram">Telegram 机器人</a> 的入库推送相同；配置了机器人时，Telegram 也照常收到。</li>
+    <li><strong>搜片</strong>：<code>/search 片名</code>，点结果查看海报和简介，再 <span class="ui">订阅</span>，或者搜资源：<span class="ui">聚合搜索</span> 一次问遍所有开启的资源站，也可以只点其中一个来源。结果按来源分开列出，勾选、翻页和批量获取的方式与 <a href="#plugins-telegram">Telegram 机器人</a> 相同。没有接入 AI 模型时，直接发片名也会搜片。</li>
+    <li><strong>快捷入口</strong>：输入框上方的 <span class="ui">最近入库</span>、<span class="ui">下载任务</span>、<span class="ui">帮助</span>，对应 <code>/recent</code>、<code>/tasks</code>、<code>/help</code>。</li>
+  </ul>
+
+  <h2 id="assistant-ai">接入 AI 模型</h2>
+  <p>助手使用 <a href="#connect-ai">AI 辅助识别</a> 里配置的接口和模型，填好接口密钥并选好模型即可，页面右上角会显示当前模型。之后链接和命令以外的消息都交给模型回答，它可以：</p>
+  <ul>
+    <li>按片名搜片、查看最近入库和下载任务，结果以卡片和按钮展示；</li>
+    <li>读取近期的应用日志、失败的 Emby/Jellyfin 请求和最近 24 小时失败的后台任务，帮你找出问题。点 <span class="ui">排查日志</span> 可以直接让它检查一遍。</li>
+  </ul>
+  <p>模型只能读，不能修改 Meridian 的任何设置、文件、媒体库或任务；转存、入库、下载、订阅只能由你自己点按钮完成。日志发给模型之前会隐藏 IP、邮箱和长令牌，回复下方会注明这次读取了哪些日志。应用日志只缓存在内存里，重启后清空。</p>
+  <p>模型回答时可以点输入框右侧的按钮停止。一个对话同一时间只处理一条消息。</p>
+
+  <h2 id="assistant-sessions">多个对话与多窗口</h2>
+  <p>点 <span class="ui">新对话</span> 开始一段新的对话，对话名称取自第一条消息，可以重命名。把鼠标移到对话上，点 <span class="ui">在新窗口打开</span>，可以把它放进单独的小窗口。在手机上，点对话框顶部的对话名称展开对话列表，当前对话的重命名和删除按钮直接显示。同一个对话在多个窗口或多台设备上打开时，内容实时同步。每位管理员只能看到自己的对话。</p>
+
+  <h2 id="assistant-storage">存储与自动清理</h2>
+  <p>对话保存在数据库里，左下角显示已占用的空间和对话数。点旁边的设置按钮可以调整：</p>
+  <div class="table-wrap"><table>
+    <tr><th>设置</th><th>默认</th><th>说明</th></tr>
+    <tr><td><span class="ui">闲置多少天后清理</span></td><td>30</td><td>超过这么多天没有新消息的对话会被删除（1–365）</td></tr>
+    <tr><td><span class="ui">最多保留会话</span></td><td>50</td><td>超出时删除最久没用的对话（1–500）</td></tr>
+    <tr><td><span class="ui">每个会话最多消息</span></td><td>200</td><td>超出时删除最早的消息（20–1000）</td></tr>
+  </table></div>
+  <p>保存后立即按新设置清理一次，之后每小时自动清理。</p>
+</section>
+
+<!-- ================= library preview ================= -->
+<section id="library-preview" data-title="媒体库预览">
+  <div class="crumb">日常使用</div>
+  <h1>媒体库预览</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">媒体库预览</span>（仅管理员）。以海报墙的方式查看每个媒体库里有什么、各自是怎么入库的。</p>
+  <figure class="shot"><a href="assets/shots/library-preview.jpg" target="_blank" rel="noopener"><img src="assets/shots/library-preview.jpg" alt="媒体库预览" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+  <p>媒体库卡片优先展示「动态封面」插件生成的封面，GIF 保留动效。还没生成封面时，继续显示已有的剧照或占位图。</p>
+
+  <h2 id="library-preview-libraries">媒体库概况</h2>
+  <p>页面顶部的 <span class="ui">我的媒体</span> 列出全部媒体库及各自的电影数、剧集数与集数；下面每个有内容的媒体库一行，展示最近入库的作品。点击媒体库卡片或行标题，进入该库的完整海报列表。</p>
+
+  <h2 id="library-preview-tags">入库途径标签</h2>
+  <p>每张海报左上角用图标标出资源在哪个网盘，后面的标签是入库途径：</p>
+  <div class="table-wrap"><table>
+    <tr><th>标签</th><th>含义</th></tr>
+    <tr><td><span class="ui">转存</span></td><td>文件在你自己的网盘里</td></tr>
+    <tr><td><span class="ui">分享</span></td><td>通过 <a href="#files-share">直连入库</a> 进来，播放时读取分享直链</td></tr>
+    <tr><td><span class="ui">本地</span></td><td>文件在 NAS 本地挂载目录</td></tr>
+    <tr><td><span class="ui">混合</span></td><td>同一部作品的文件来自不止一种途径（常见于剧集）</td></tr>
+    <tr><td><span class="ui">失效</span></td><td>分享已被取消或过期，对应文件无法播放</td></tr>
+  </table></div>
+  <p>进入某个媒体库后，可以按入库途径筛选，按片名或 TMDB ID 搜索，按最近入库、片名、年份、评分或体积排序。</p>
+
+  <h2 id="library-preview-actions">海报菜单</h2>
+  <p>鼠标停在海报上，点右下角的 <span class="ui">⋯</span>：</p>
+  <ul>
+    <li><span class="ui">转为转存入库</span>：只在还有可用分享文件的作品上出现，见下一节。</li>
+    <li><span class="ui">补齐简中字幕</span>：装好并开启字幕翻译插件后出现，见 <a href="#library-preview-subtitles">补齐简中字幕</a>。</li>
+    <li><span class="ui">刷新元数据</span>：重新从 TMDb 拉取这部作品的片名、简介、评分、海报和背景图，剧集还会更新已入库各季、各集的标题、简介和剧照。适合入库时没刮到海报、或 TMDb 后来补全了资料的作品。只对已关联 TMDb 的作品有效，豆瓣、Bangumi 编号保持不变；已写出的 NFO 与海报文件不会被改写。</li>
+    <li><span class="ui">季集进度</span>：只在按 TMDb 识别的剧集上出现，见 <a href="#library-preview-progress">季集进度与订阅</a>。</li>
+    <li><span class="ui">查找新集与更好版本</span>（电影是 <span class="ui">查找更好版本</span>）：马上到各个资源渠道找一遍，见 <a href="#library-preview-upgrade">查找新集与更好版本</a>。</li>
+    <li><span class="ui">在影院打开</span>：跳到这部作品在 <a href="#cinema">内置影院</a> 的详情页。</li>
+    <li><span class="ui">彻底删除</span>：从媒体库删除这部作品，联动清理 115 网盘文件与已清空目录、本地文件与元数据、图片缓存及入库记录，见 <a href="#library-preview-delete">批量选择与彻底删除</a>。</li>
+  </ul>
+  <p>转存、刷新、补齐字幕和删除都在后台进行，海报上会显示 <span class="ui">转存中</span>、<span class="ui">刷新中</span>、<span class="ui">字幕中</span> 或 <span class="ui">删除中</span>，完成后弹出结果；进度也可以在 <a href="#tasks">任务记录</a> 里查看。</p>
+
+  <h2 id="library-preview-upgrade">查找新集与更好版本</h2>
+  <p>从海报菜单打开，或在 <a href="#library-preview-progress">季集面板</a> 里点某一季右侧的放大镜。Meridian 会问遍所有开启的 <a href="#discover-points">资源渠道</a>，只列出能补上缺集、或比库里版本更好的资源：</p>
+  <ul>
+    <li>每个资源标出渠道、体积、洗版分数的变化（如 <span class="ui">610 → 920 分</span>），以及会新增和替换哪几集。剧集可以在左上角换一季。</li>
+    <li>查找本身不花积分。点 <span class="ui">获取</span> 才会下载或转存；需要积分的资源，按钮上直接写明要花多少；手动获取不受渠道上限限制，但会计入已用积分。</li>
+    <li>获取后自动整理入库，更好的版本会 <a href="#quality-replace">替换原来的</a>。</li>
+  </ul>
+
+  <h2 id="library-preview-delete">批量选择与彻底删除</h2>
+  <p>进入某个媒体库后，点工具栏右侧的 <span class="ui">批量选择</span>（或悬停在任意海报上直接点右上角的勾选圆圈）即可进入复选模式：</p>
+  <ul>
+    <li>点选任意海报切换选中状态；按住 <kbd>Shift</kbd> 再点另一张海报可连续选中中间的全部作品；按 <kbd>Esc</kbd> 退出选择。</li>
+    <li>底部浮动操作栏显示已选部数与总体积，提供 <span class="ui">全选本页</span>、<span class="ui">反选本页</span>、<span class="ui">清空</span> 与 <span class="ui">彻底删除</span>，切换分页或筛选条件时保留已选作品。</li>
+    <li>确认删除后，Meridian 会依次清理转存入库的 115 网盘文件、伴生字幕和清空后的季与作品目录（移入回收站），本地 STRM / 影片、NFO、外挂字幕、导出图片及空目录，未被引用的图片缓存、内封字幕缓存，以及数据库中的条目、季集、播放记录、整理记录和孤立分享记录。</li>
+    <li>分享直连源与网盘插件（如夸克）的远端网盘文件不会被删除，只清理 Meridian 的本地文件与入库记录。</li>
+  </ul>
+
+  <h2 id="library-preview-progress">季集进度与订阅</h2>
+  <p>剧集海报下方显示 <span class="ui">已入库 / 已播出</span> 的集数，例如 <span class="ui">2 季 · 15/30 集</span>；有已播出但还没入库的集时，这一行变成黄色。点这一行（或 <span class="ui">⋯</span> → <span class="ui">季集进度</span>）打开季集面板：</p>
+  <ul>
+    <li>标题下方是连载状态：已完结，或连载中及下一集的播出日期。</li>
+    <li>每季一行，进度条的浅色部分是已播出的集，实色部分是已入库的集，右侧是 <span class="ui">已入库/已播出</span>；还没开播的季显示 <span class="ui">0/总集数</span>。</li>
+    <li>有缺集的季下方列出缺的集号，例如 <span class="ui">缺 16–18</span>。</li>
+    <li>有缺集或还在播出的季可以点 <span class="ui">订阅</span>，订阅后这一季显示订阅状态，后续由 <a href="#discover">发现与订阅</a> 的追更流程搜索、下载和入库。</li>
+  </ul>
+  <p>已播出集数按 TMDb 上最近播出的一集推算：它之前的季算作全部播出，它所在的季算到这一集，之后的季还没播出；特别篇（第 0 季）不计入。TMDb 已公布但还没播出的集不算缺集。Meridian 在后台定期向 TMDb 更新每部剧的季集信息：连载中的剧每天一次，已完结的每周一次，新入库的剧会在一小时内补上；打开季集面板时，超过一小时的数据会当场重新获取。</p>
+
+  <h2 id="library-preview-convert">分享入库转为转存入库</h2>
+  <p>在带 <span class="ui">分享</span> 或 <span class="ui">混合</span> 标签的海报上点 <span class="ui">⋯</span> → <span class="ui">转为转存入库</span>，确认后 Meridian 会把这部作品的分享文件转存进 115，放到媒体库对应的目录、按现有的命名改好文件名，再把媒体库里的记录换成网盘里的文件。</p>
+  <ul>
+    <li>目标目录取媒体库自己设置的 115 目录，没有设置时使用 <a href="#libraries-dirs">默认工作目录</a> 里的媒体库目录；两者都没有时无法转换。</li>
+    <li>网盘里已经有同一个文件（SHA1 相同，或文件名和大小都相同）时直接沿用，不会重复转存。</li>
+    <li>分享已失效的文件无法转存，会在结果里列为失败。</li>
+    <li>转换不改变观看记录、元数据和 STRM 路径，播放器里的条目保持不变。</li>
+  </ul>
+
+  <h2 id="library-preview-subtitles">补齐简中字幕</h2>
+  <p>先在 <a href="#plugins">插件中心</a> 的插件市场安装 <span class="ui">AI 字幕翻译</span>，填好兼容 OpenAI 协议的接口地址、API Key 和模型，点 <span class="ui">试译一句</span> 确认可用。之后在海报上点 <span class="ui">⋯</span> → <span class="ui">补齐简中字幕</span>，Meridian 会逐集处理这部作品：</p>
+  <div class="table-wrap"><table>
+    <tr><th>这一集的字幕</th><th>处理方式</th></tr>
+    <tr><td>已有简体中文外挂字幕（含简英双语），或内封字幕里有中文</td><td>跳过</td></tr>
+    <tr><td>有繁体中文外挂字幕</td><td>在本地转换为简体，不调用模型</td></tr>
+    <tr><td>只有英文、日文等外挂字幕</td><td>交给模型翻译，优先使用英文字幕</td></tr>
+    <tr><td>没有外挂字幕，MKV 里有内封外文文字字幕（SRT / ASS）</td><td>读出内封字幕交给模型翻译；图形字幕（PGS 等）暂不支持</td></tr>
+    <tr><td>没有字幕</td><td>跳过</td></tr>
+  </table></div>
+  <ul>
+    <li>判断语言时会读取字幕内容，没有在文件名里标明语言、或只标了「中文」的字幕也能分清简繁。</li>
+    <li>转存、分享和本地入库的作品都适用。外挂字幕只下载一次（几十 KB）。内封字幕按 MKV 的文件索引（Cues）只读字幕所在的片段，同一时间只读一部视频，不会把视频再下载一遍；没有文件索引的 MKV 无法单独读取字幕。</li>
+    <li>生成的字幕名为 <span class="ui">简体中文（AI）</span> 或 <span class="ui">简体中文（繁转简）</span>，设为默认字幕，影院和 Emby / Jellyfin 客户端都能选用。</li>
+    <li>在 <a href="#settings">系统与凭据库</a> 打开了 <span class="ui">整理时自动生成 STRM 与元数据</span> 和其中的 <span class="ui">伴生字幕</span> 时，还会在 <code>.strm</code> 旁边写一份 <code>{视频名}.zh-CN.srt</code>（ASS 字幕为 <code>.ass</code>），供自己扫描 STRM 目录的媒体服务器使用；删除视频时一并删除。</li>
+    <li>ASS/SSA 字幕保留原有的样式和位置，只替换台词；SRT 和 WebVTT 输出为 SRT。重复的台词只翻译一次。</li>
+    <li>翻译分批进行，每完成一批就保存。中途失败（模型接口出错、额度用完、服务重启）后再点一次 <span class="ui">补齐简中字幕</span>，会从断开的地方接着翻，已翻过的台词不再计费。换了模型或翻译设置则重新翻译。</li>
+    <li>模型偶尔漏翻几句时，只把漏掉的那几句再请求一次。</li>
+    <li>插件设置里的 <span class="ui">同时翻译批数</span> 决定一集同时发给模型的批数，默认 3，最多 8。接口限速较严时调低。</li>
+    <li>已经补齐过的集会被跳过。翻译耗时主要取决于模型：一集剧集通常一两分钟，一部电影几分钟。可以在 <a href="#tasks">任务记录</a> 里随时停止，已完成的集保留。</li>
+    <li>字幕翻译单独排队，不会拖慢扫描和整理。</li>
+    <li>在 <a href="#cinema">内置影院</a> 播放缺少中文字幕的视频时，字幕菜单里也有 <span class="ui">简体中文（AI）</span>：选中后按上面同样的方式补齐这一集，完成后加载。</li>
+  </ul>
+</section>
+
+<!-- ================= organize ================= -->
+<section id="organize" data-title="入库与整理">
+  <div class="crumb">日常使用</div>
+  <h1>入库与整理</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">入库与整理</span>。查看每一次扫描识别的结果，对识别错的条目手工纠正，或者撤回整理。</p>
+  <figure class="shot"><a href="assets/shots/organize.jpg" target="_blank" rel="noopener"><img src="assets/shots/organize.jpg" alt="入库与整理" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+
+  <h2 id="organize-tabs">三个标签页</h2>
+  <ul>
+    <li><span class="ui">整理日志与人工纠偏</span>：每个文件的识别与整理结果，可按状态筛选、搜索文件名、路径、片名或 TMDb ID。每部作品显示为一张海报，没识别出来的文件按解析出的片名归在一起；海报上只标出「已入库」以外的状态。点海报在下方展开明细，多季剧集可切换季，每季内按集数和文件名排列，也就是观看顺序；一季超过 50 集时分批显示。</li>
+    <li><span class="ui">版本与重复</span>：同一部作品的多个版本对比、洗版评分和重复清理，见 <a href="#quality">洗版与重复清理</a>。</li>
+    <li><span class="ui">规则与分词试跑台</span>：输入任意文件名，查看 Meridian 会把它识别成什么，用来调试命名规则。</li>
+  </ul>
+  <p>已经入库的作品请到 <a href="#library-preview">媒体库预览</a> 浏览。</p>
+
+  <h2 id="organize-status">整理状态</h2>
+  <div class="table-wrap"><table>
+    <tr><th>状态</th><th>含义</th><th>你需要做什么</th></tr>
+    <tr><td><span class="ui">已入库</span></td><td>识别成功并完成整理</td><td>无</td></tr>
+    <tr><td><span class="ui">待人工匹配</span></td><td>识别不出或置信度不够</td><td>点开条目，手工填写 TMDb ID 后重新识别</td></tr>
+    <tr><td><span class="ui">洗版/重复跳过</span></td><td>库里已有同等或更好的版本</td><td>通常无需处理；想保留时可在版本页查看</td></tr>
+    <tr><td><span class="ui">已有更优版本</span></td><td>新文件不如库内现有版本</td><td>同上</td></tr>
+    <tr><td><span class="ui">不支持格式</span></td><td>不是可识别的视频文件</td><td>无</td></tr>
+    <tr><td><span class="ui">已撤回</span></td><td>整理已被撤回，文件已还原</td><td>无</td></tr>
+    <tr><td><span class="ui">已清理副本</span></td><td>重复副本已按清理计划处理</td><td>无</td></tr>
+  </table></div>
+
+  <h2 id="organize-fix">纠正识别错误</h2>
+  <ol class="steps">
+    <li><strong>找到条目</strong>在整理日志里按状态或片名筛选。</li>
+    <li><strong>重新识别</strong>点击条目的 <span class="ui">重新识别</span>，填写正确的 TMDb ID（电影或剧集页面网址里的数字）。旧的整理结果会先被清理，再按新身份重新整理。</li>
+    <li><strong>批量处理</strong>把鼠标移到海报上，勾选左上角的圆圈可选中整部作品；点 <span class="ui">全选本页</span> 后可继续选中当前筛选的全部记录，再点 <span class="ui">重新识别</span>。多部剧无需填同一个作品 ID。点 <span class="ui">AI 批量纠偏</span> 可一次提交所有待人工匹配记录（跨页）；规则优先，拿不准的片名或分季才调用已配置的 AI。后台进度在 <a href="#tasks">任务记录</a> 查看。跨页全选不提供批量删除或撤回。</li>
+    <li><strong>剧集分季</strong>保留有效的默认季集；连续集号或 TMDb 剧集分组可换算回默认季集。AI 分季建议需通过季集边界校验，仍不确定的条目保留待人工匹配。</li>
+  </ol>
+  <p>重新识别后文件怎么处理，同样由所在媒体库的 <a href="#libraries-mode">整理方式</a> 决定。分享入库的文件不在你的网盘里，只会更新媒体库和 STRM。</p>
+  <p>提示「找不到该文件在 115 中的记录」时，原有的入库结果不会改动。重新扫描文件所在的 115 目录即可；分享直连的文件，重新入库一次对应的分享。</p>
+  <p>整理结果不满意时也可以 <strong>撤回</strong>：文件会被移回原位置，入库记录一并删除。</p>
+
+  <h2 id="organize-records">删除与清理记录</h2>
+  <p>整理日志每页 30 部作品，可以翻页。删除和清理都只删日志记录，<strong>不会动任何文件</strong>。删掉的条目以后不能再撤回或重新识别，重复副本也不会再出现在清理计划里。</p>
+  <ul>
+    <li><strong>删除</strong>：勾选整组作品，或展开后勾选单个条目，再点 <span class="ui">删除记录</span> 并确认。</li>
+    <li><strong>清理</strong>：点 <span class="ui">清理</span>，选好状态和时间范围（全部时间、7 天前、30 天前、90 天前）。按钮会显示将要删除的条数，确认后才执行。默认只选中 <span class="ui">已撤回</span> 和 <span class="ui">已清理副本</span>。</li>
+  </ul>
+</section>
+
+<!-- ================= tasks ================= -->
+<section id="tasks" data-title="任务记录">
+  <div class="crumb">日常使用</div>
+  <h1>任务记录</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">任务记录</span>（仅管理员）。查看扫描整理、批量重新识别与撤回、STRM 补写、分享转存、刷新元数据、定时插件任务，以及「补全媒体信息」等系统或自建工作流的实时进度和历史结果，也包括从 Emby 客户端删除影视资源的记录。</p>
+  <figure class="shot"><a href="assets/shots/tasks.jpg" target="_blank" rel="noopener"><img src="assets/shots/tasks.jpg" alt="任务记录" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+
+  <h2 id="tasks-active">进行中的任务</h2>
+  <p>排队中、执行中和等待重试的任务显示在页面顶部，正在进行的 115 离线下载和下载器任务也在这里显示实时进度。工作流会显示当前步骤和用时；可计数的步骤还会显示正在处理的文件、已处理数量和百分比。不知道总量时只显示当前阶段，不估算百分比。</p>
+  <ul>
+    <li>在「进行中」可点 <span class="ui">停止</span>。排队或等待重试的任务立即取消；执行中的任务会等当前文件或操作安全收尾。已完成的处理不会撤回，取消的分享扫描不再排入后续批次。</li>
+    <li>在网页里 <a href="#settings-restart">重启服务</a> 后，没做完的任务会停在页面顶部的 <span class="ui">重启前的任务</span>，等你决定：重启时正在执行的任务可以 <span class="ui">继续</span> 或 <span class="ui">取消</span>，还在排队的可以 <span class="ui">继续</span> 或 <span class="ui">全部取消</span>。</li>
+    <li>容器因为更新、断电或 <code>docker compose restart</code> 重启时不用选择，排队的任务自动接着跑。执行中的工作流会记录为「服务重启，运行中断」，可以手动再次运行。</li>
+    <li>临时失败（网络抖动、115 限流）会按退避间隔自动重试，卡片上可以点 <span class="ui">立即重试</span>；多次失败后转为需人工处理。</li>
+  </ul>
+
+  <h2 id="tasks-history">历史任务</h2>
+  <p>任务历史按天排列，可按来源和状态筛选，每页 50 条。同一天里没有变化的例行运行会折叠成一行，点开可以逐条查看；失败的任务用底色标出。点任务名查看结果：扫描整理在展开时加载逐文件结果；工作流包含逐步骤状态、耗时、失败原因和日志，也可打开画布或再次运行。</p>
+
+  <h2 id="tasks-records">删除与清理任务记录</h2>
+  <p>删除和清理只针对已经结束的任务，进行中的任务不会被删掉。</p>
+  <ul>
+    <li><strong>删除</strong>：勾选任务，或用表头复选框选中本页全部任务，再点 <span class="ui">删除</span> 并确认。</li>
+    <li><strong>清理</strong>：点 <span class="ui">清理</span>，选好状态和时间范围，按钮会显示将要删除的条数，确认后才执行。</li>
+  </ul>
+</section>
+
+<!-- ================= quality ================= -->
+<section id="quality" data-title="洗版与重复清理">
+  <div class="crumb">日常使用</div>
+  <h1>洗版与重复清理</h1>
+  <p class="lead">洗版：遇到比库里更好的版本时自动替换。重复清理：同一部作品存在多份文件时，生成清理计划，由你确认后执行。</p>
+
+  <h2 id="quality-score">洗版评分</h2>
+  <p>每个文件都会按 <a href="#presets">洗版优先级预设</a> 打分，分辨率、HDR、编码、音轨、字幕、来源等都会参与。新文件入库时，Meridian 会和库里已有的版本比较，结果分为：</p>
+  <ul>
+    <li><strong>新入库</strong>：库里还没有这部作品或这一集。</li>
+    <li><strong>升级</strong>：新文件分数高出足够多，替换旧版本。</li>
+    <li><strong>不更优</strong>：保留现有版本，新文件标记为跳过。</li>
+    <li><strong>已达标</strong>：现有版本已达到停止洗版的分数，不再升级。</li>
+    <li><strong>已锁定</strong>：现有版本被你在影院详情页手动锁定，不会被替换。</li>
+    <li><strong>被排除</strong>：新文件命中了排除规则（例如枪版、过小体积）。</li>
+  </ul>
+  <p>修改洗版预设后，预设页面会提示 <span class="ui">重算存量</span>，用新规则重新给库里所有文件打分。</p>
+
+  <h2 id="quality-replace">洗版替换</h2>
+  <p>更好的版本入库后，直接接替原来的位置：</p>
+  <ul>
+    <li>片名、简介、海报、剧照等资料沿用已有的，不会重新刮削；每个人的观看进度也保留。</li>
+    <li>旧文件连同字幕移入回收站。正在播放的旧版本、以及新版本只是分享直连时的旧版本会留下，出现在 <a href="#quality-dedup">重复清理计划</a> 里由你决定。</li>
+    <li>不想自动清理，到 <span class="ui">入库与整理</span> → <span class="ui">版本与重复</span> 关掉 <span class="ui">洗版后自动清理</span>，旧版本就都进入清理计划。</li>
+  </ul>
+  <p>想让 Meridian 自己去找更好的版本，在 <a href="#automation">自动化</a> 里打开 <span class="ui">自动洗版</span> 工作流；只想查某一部，用媒体库预览的 <a href="#library-preview-upgrade">查找新集与更好版本</a>。已达标和已锁定的版本不会被查找。</p>
+
+  <h2 id="quality-precheck">转存前预检</h2>
+  <p>打开 115 分享链接时，Meridian 会先拿分享里的文件和库内版本比对，在每一项旁边标出“新入库 / 升级 / 不更优”等结果。<span class="ui">全选</span> 会自动跳过不值得转存的项，避免重复占用空间。</p>
+
+  <h2 id="quality-dedup">重复清理计划</h2>
+  <p>入口：<span class="ui">入库与整理</span> → <span class="ui">版本与重复</span>。Meridian 会列出每部作品的多个版本，并标明哪一份保留、哪些建议清理、原因是什么。</p>
+  <ul>
+    <li>清理计划<strong>只是建议</strong>，必须由你勾选并确认后才会执行。</li>
+    <li>115 上的文件会移入 115 回收站；本地文件会移到同目录下的 <code>.meridian-recycle/</code>，不会直接删除。</li>
+    <li>仍被其他保留版本引用的物理文件（例如硬链接的源文件）不会被清理。</li>
+    <li>从 115 分享直连入库的副本只清掉媒体库里的记录，不会动任何网盘文件，也不计入可回收空间。</li>
+    <li>想永久保留某个版本时，在影院打开这部作品，在文件信息里点 <span class="ui">锁定版本</span>；再点一次解除。</li>
+  </ul>
+</section>
+
+<!-- ================= files ================= -->
+<section id="files" data-title="文件管理与分享入库">
+  <div class="crumb">日常使用</div>
+  <h1>文件管理与分享入库</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">文件管理</span>。在同一个界面里切换浏览网盘和 NAS 本地挂载目录。</p>
+  <figure class="shot"><a href="assets/shots/files.jpg" target="_blank" rel="noopener"><img src="assets/shots/files.jpg" alt="文件管理" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+
+  <h2 id="files-manage">文件操作</h2>
+  <p>支持多选、新建文件夹、重命名、删除，以及通过剪贴板在目录之间移动、复制，可选每页 20 / 50 / 100 项。删除网盘文件前会二次确认，网盘根目录始终受保护。</p>
+
+  <h2 id="files-recycle">115 回收站</h2>
+  <p>浏览 115 网盘时点击 <span class="ui">回收站</span>，可以查看这个账号删掉的文件。勾选后点 <span class="ui">还原</span>，文件回到原来的目录；<span class="ui">彻底删除</span> 和 <span class="ui">清空</span> 无法撤销，需要再确认一次。115 账号设置了安全密钥时，删除前要输入，Meridian 不会保存它。</p>
+
+  <h2 id="files-upload">上传本地文件到 115</h2>
+  <p>在 <span class="ui">本地挂载目录</span> 选中一个或多个文件后，可点击 <span class="ui">上传 / 秒传到 115</span>（需先绑定官方 OpenAPI 通道），选择 115 目标子目录后提交到 <span class="ui">任务中心</span>：优先尝试秒传，否则通过阿里云 OSS 单片或分片上传。大文件分片上传时如果中断或重启，7 天内再次执行会从断开的地方继续，已传完的分片不用重传；源文件改动过则从头上传。</p>
+
+  <h2 id="files-share">分享入库</h2>
+  <p>点击 <span class="ui">转存分享</span>，粘贴 115 分享链接或整段分享文字（带提取码也可以），选择要处理的内容后有两种方式：</p>
+  <div class="table-wrap"><table>
+    <tr><th>方式</th><th>效果</th><th>适合</th></tr>
+    <tr><td><span class="ui">转存分享</span></td><td>文件存入你的 115；勾选 <span class="ui">转存后自动整理</span> 会直接进入整理流程</td><td>想长期保存的作品</td></tr>
+    <tr><td><span class="ui">直连入库</span></td><td>不转存到网盘，识别刮削后直接出现在媒体库，播放时通过分享直链读取，不占网盘空间</td><td>临时看看、空间紧张</td></tr>
+  </table></div>
+  <p>补扫旧分享时，用原账号重新打开原链接，留在根目录，不勾选条目，点 <span class="ui">直连入库全部</span>。无需逐页加载；大分享会自动分批续扫，跳过无变化的已入库文件，以及已有「待人工匹配」或「不支持格式」记录的未变化分享文件。想重试历史待匹配条目，请在「整理日志与人工纠偏」中重新识别；可在 <span class="ui">任务记录</span> 查看各批次的结果。</p>
+  <div class="note">
+    <strong>直连入库依赖分享本身</strong>
+    <p>分享被取消或过期后，对应条目就无法播放，也无法再转存。想长期保留的作品请选择转存，已经直连入库的作品可以趁分享还有效时在 <a href="#library-preview-convert">媒体库预览</a> 或 <a href="#files-share-patrol">分享记录</a> 里转为转存入库。</p>
+  </div>
+  <h3 id="files-share-patrol">有效期、巡检与清理</h3>
+  <p>在 <span class="ui">插件中心</span> 打开 <span class="ui">分享直连</span>，弹窗分为 <span class="ui">插件设置</span> 和 <span class="ui">分享记录</span> 两栏。<span class="ui">插件设置</span> 里：</p>
+  <ul>
+    <li><span class="ui">非长期分享自动转存入库</span>：默认关闭。打开后，直连入库前会先查分享的有效期，不是「长期」的改为转存到 115 待整理目录并自动整理入库；已经直连入库的，会在巡检时自动转存。115 没有给出有效期的分享不会自动转存。需要先设好 <a href="#libraries-dirs">默认工作目录</a> 里的待整理目录和媒体库根目录。</li>
+    <li><span class="ui">巡检间隔（小时）</span>：每隔这么久检查一遍所有直连入库的分享，只读取分享信息，不会转存。<span class="ui">立即巡检</span> 马上检查一遍。每次巡检都会出现在 <a href="#tasks">任务记录</a> 里，详情列出失效的分享和 115 给出的原因。</li>
+    <li><span class="ui">自动清理失效超过一天的分享</span>：默认关闭。打开后，连续两次巡检都失效、而且失效已超过 24 小时的分享会在巡检时自动清理。账号未登录、风控或网络异常时只会跳过检查，不会把分享算作失效。</li>
+  </ul>
+  <p><span class="ui">分享记录</span> 分页列出每个直连入库的分享链接，失效的排在前面。有效的显示上次检查时间和有效期（<code>长期</code>、到期日期，或最后三天内的剩余时间；还没检查过的留空，点 <span class="ui">复检</span> 立即查询），失效的显示 115 给出的原因和失效起始时间。每个分享都可以单独 <span class="ui">复检</span>；失效的可以单独 <span class="ui">删除入库</span>，也可以点 <span class="ui">清理失效</span> 一次处理全部。勾选若干有效的分享（可以跨页），点 <span class="ui">转存入库</span>，就会把它们在媒体库里的文件转存进 115，方式与 <a href="#library-preview-convert">单部作品转为转存入库</a> 相同，播放记录保留。巡检进行时，栏顶显示检查进度。</p>
+  <p>清理会删除这个分享在媒体库里留下的一切：STRM、NFO 和字幕文件，媒体库条目（作品的最后一个文件被删时连同作品一起删除），只被它用到的海报和剧照，以及整理记录。115 网盘里的文件不受影响。清理同样在 <a href="#tasks">任务记录</a> 里留有记录。</p>
+</section>
+
+<!-- ================= discover ================= -->
+<section id="discover" data-title="发现与订阅">
+  <div class="crumb">日常使用</div>
+  <h1>发现与订阅</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">发现与订阅</span>。浏览热门片单，对照库内是否已有，一键追踪剧集缺失的集数，家庭成员也可以在这里求片。需要先配置 TMDb。</p>
+  <figure class="shot"><a href="assets/shots/discover.jpg" target="_blank" rel="noopener"><img src="assets/shots/discover.jpg" alt="发现与订阅" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+  <h2 id="discover-browse">片单与搜索</h2>
+  <p>内置 <span class="ui">本周综合热门</span>、<span class="ui">热门电影</span>、<span class="ui">热门剧集</span>、<span class="ui">高分口碑电影</span>、<span class="ui">热门动画</span> 等片单，也可以搜索任意电影、剧集或动画。每张海报都会标出是否已入库，片单底部可以翻页。</p>
+  <h3 id="discover-filter">条件筛选</h3>
+  <p>选 <span class="ui">条件筛选</span> 后，可以按类型（电影、剧集、动画）、题材、地区、年份组合筛选，再按热度、评分或最新排序。按评分排序时会排除评分人数太少的条目；按最新排序只列已经上映或开播的作品。</p>
+  <h3 id="discover-bangumi">Bangumi 排行</h3>
+  <p><span class="ui">Bangumi 排行</span> 按 Bangumi 全站排名列出动画，可以限定播出年份。海报左上角是排名和 Bangumi 评分。</p>
+  <ul>
+    <li>每个条目会按名称和年份自动对应到 TMDb，对上的可以照常追踪和求片。</li>
+    <li>对不上的显示 <span class="ui">未匹配 TMDb</span>，只能 <span class="ui">在 Bangumi 查看</span>。分季单独立项的续作（如“第三季 Part.2”）常见这种情况。</li>
+    <li>排行结果缓存一天，第一次打开某一页需要几秒钟。</li>
+  </ul>
+  <p>Meridian 暂不提供豆瓣榜单，因为豆瓣没有开放接口。</p>
+  <h2 id="discover-track">追踪与求片</h2>
+  <ul>
+    <li>管理员可以直接 <strong>追踪</strong> 一部剧，默认跟踪它的最新一季。订阅后马上开始找资源，卡片上会写明最近一次搜索的结果。</li>
+    <li>电影入库后自动移出订阅列表。剧集补齐已有的集后显示 <span class="ui">已全部入库</span>，继续等新的集；这一季集齐并且不会再更新时（剧已完结，或已经出了下一季）才移出。手动转存、下载或扫描入库的也一样算。</li>
+    <li>家庭成员提交的求片显示为 <span class="ui">待管理员审批</span>，管理员可以批准（<span class="ui">已批准并加入追踪</span>）或婉拒。</li>
+    <li>订阅和求片列表每页 20 条，标签上的数字是全部订阅数和待审批的求片数。</li>
+  </ul>
+  <h2 id="discover-resources">按片搜资源</h2>
+  <p>管理员把鼠标移到海报上，点放大镜图标 <span class="ui">搜资源</span>（触屏设备上直接显示），Meridian 会同时问遍所有打开的搜索插件（<a href="#plugins-torznab">Torznab 搜索</a>、<a href="#plugins-re0">RE0</a>），结果按插件分组列出。片名或年份对不上的资源颜色较淡，排在后面。</p>
+  <ul>
+    <li><strong>115 分享</strong>：点 <span class="ui">入库</span>，会打开填好链接的 <a href="#files-share">转存分享</a> 窗口，在里面选择转存还是直连入库（直连入库需要打开 <span class="ui">分享直连</span> 插件）。</li>
+    <li><strong>115 秒传</strong>：点 <span class="ui">秒传</span>，在后台将资源秒传到 115 待整理目录并自动整理入库，可在 <a href="#tasks">任务记录</a> 查看进度。</li>
+    <li><strong>磁力</strong>：点 <span class="ui">下载</span>，交给打开的下载插件，完成后和 <a href="#discover-acquire">自动下载</a> 一样自动整理入库。</li>
+    <li>需要积分解锁的资源会标出积分数，第一次点击只会变成 <span class="ui">确认解锁</span>，再点一次才会扣分。手动解锁不受 <a href="#discover-points">渠道上限</a> 限制，但会计入当天和这部作品的已用积分。</li>
+  </ul>
+  <h2 id="discover-acquire">自动下载</h2>
+  <p>在 <a href="#plugins">插件中心</a> 打开一个搜索插件（<a href="#plugins-torznab">Torznab 搜索</a> 或 <a href="#plugins-re0">RE0</a>）后，追踪中的订阅会自动补齐。磁力资源需要打开一个下载插件（<a href="#plugins-offline115">115 离线下载</a> 或 <a href="#plugins-qbittorrent">qBittorrent</a>）；115 分享和 115 秒传不需要下载插件，但要设置好 115 待整理目录：</p>
+  <ol>
+    <li>按订阅缺的集（电影按片名和年份）去搜索，还没播出的集不搜，只保留片名、季和集都对得上的资源；整季合集也会考虑。</li>
+    <li>用当前的 <a href="#quality-score">洗版规则</a> 打分，命中排除词、低于最低分、或不比库里已有版本好的资源都会被跳过，剩下的画质分最高的优先；和最高分差距小于预设的最小升级分差时算画质接近，选 <a href="#discover-points">资源渠道</a> 里排在前面的，同一渠道选积分少的（剧集按平均每集的积分比较），积分也一样再看分数和做种人数。分数按资源名称和资源站标注的分辨率、来源计算，不会在下载前检查文件内容。</li>
+    <li>磁力交给下载插件，订阅卡片上显示 <span class="ui">下载中</span> 和进度；115 分享转存到待整理目录，显示 <span class="ui">已转存</span>；115 秒传在后台秒传到待整理目录。</li>
+    <li>随后自动整理入库，订阅随即更新。</li>
+  </ol>
+  <p>新订阅会立即找一次，之后由预置工作流 <span class="ui">订阅追更</span> 每两小时运行一次。想立刻找一次，点订阅卡片上的 <span class="ui">搜索下载</span>。</p>
+  <ul>
+    <li>同一集最多尝试两次，下载过的资源不会再下第二遍。</li>
+    <li>一集下载完成后的 6 小时内视为正在整理，不会另找版本。</li>
+    <li>下载失败时，在 <a href="#plugins-notify">消息通知</a> 里打开 <span class="ui">订阅下载与完成</span> 就能收到提醒，订阅卡片上把鼠标移到失败记录可以看到原因。</li>
+  </ul>
+  <h3 id="discover-points">资源渠道</h3>
+  <p>每个开启的搜索插件就是一个渠道。点 <span class="ui">追踪订阅</span> 标签右侧的 <span class="ui">资源渠道</span>，设置订阅和洗版怎么使用它们：</p>
+  <ul>
+    <li><strong>顺序</strong>：点箭头往前移。画质接近时，优先用排在前面的渠道。</li>
+    <li><strong>开关</strong>：关掉的渠道不参与自动下载和洗版，仍然可以在 <span class="ui">搜资源</span> 里手动使用。</li>
+  </ul>
+  <p>有些渠道（如 <a href="#plugins-re0">RE0</a>）的资源要花积分，每个渠道的上限各自计算：</p>
+  <ul>
+    <li><strong>单个资源</strong>：超过这个积分的资源不会自动获取。默认是 0，只自动获取免费或已经解锁过的资源。</li>
+    <li><strong>每天</strong>：任意 24 小时内在这个渠道花掉的积分合计，旁边会显示已经用了多少。</li>
+    <li><strong>单部作品</strong>：在一部电影或一部剧上累计最多花多少，留空表示不限。</li>
+    <li>只找到超出上限的资源时，订阅卡片会写明最低需要多少积分，可以调高上限，或到 <span class="ui">搜资源</span> 里手动解锁。</li>
+  </ul>
+  <h2 id="discover-calendar">订阅日历</h2>
+  <p><span class="ui">订阅日历</span> 按月份列出追踪中剧集每一集的播出日期，用颜色区分三种状态：</p>
+  <ul>
+    <li><strong>已入库</strong>：这一集已经在库里。</li>
+    <li><strong>缺失</strong>：已经播出，但库里还没有。</li>
+    <li><strong>未播出</strong>：播出日期还没到。</li>
+  </ul>
+  <p>今天会用描边标出。日历只统计追踪中的剧集和动画，不包括电影。</p>
+</section>
+
+<!-- ================= cinema ================= -->
+<section id="cinema" data-title="内置影院">
+  <div class="crumb">日常使用</div>
+  <h1>内置影院</h1>
+  <p class="lead">地址：<code>/cinema</code>。所有账号都可以使用，普通家庭成员登录后直接进入这里。</p>
+  <figure class="shot"><a href="assets/shots/cinema.jpg" target="_blank" rel="noopener"><img src="assets/shots/cinema.jpg" alt="内置影院首页" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+  <h2 id="cinema-home">首页</h2>
+  <p>顶部焦点推荐支持左右箭头、指示点、滑动与键盘方向键切换，并显示影片的透明艺术字标题（Logo，缺省时显示文字标题）。已入库的 TMDb 影片会由 <a href="#automation">自动化</a> 中的「补全艺术字」工作流自动补全，可在该卡片随时手动运行并在 <a href="#tasks">任务记录</a> 查看实时进度。下方按 <span class="ui">继续观看</span>（单行轮播，合并未看完的作品与剧集的下一集）、<span class="ui">我的收藏</span>、<span class="ui">最近入库</span> 分区展示，可按媒体库筛选，按最近更新、评分、年份或片名排序。切换到电影、剧集、动画分类，或按媒体库筛选、搜索时，结果滚动到底部会继续加载，直到列出全部匹配的作品。观看进度在网页和 Emby 客户端之间互通。在 <span class="ui">系统与凭据库</span> 的 <span class="ui">影院与服务器名称</span> 中可自定义左上角 Web 影院名称和 Emby 协议返回的服务器名称。</p>
+  <h2 id="cinema-collections">合集</h2>
+  <p>同一系列有两部以上电影入库后，会自动成为一个合集，不用手动创建。在顶栏切换到 <span class="ui">合集</span> 可以看到全部系列，点进去按上映年份排列。电影的详情页也会列出同系列的其他作品。系列信息来自 TMDb，只统计你的账号能看到的影片。</p>
+  <h2 id="cinema-detail">作品详情</h2>
+  <ul>
+    <li>海报、简介、演职员阵容，以及 <a href="#connect-ratings">TMDb、IMDb 与烂番茄评分</a>。</li>
+    <li>剧集的 <span class="ui">分季选集</span>。一季超过 50 集时按集数区间分页，默认打开下一集未看的那一页；剧照随滚动加载。</li>
+    <li><span class="ui">媒体文件与音视频轨详情</span>：分辨率、编码、HDR、音轨、字幕等信息，同一部作品有多个版本时可切换。</li>
+    <li><span class="ui">片头片尾</span>：为整部剧设置片头、片尾的时间点，播放时会出现 <span class="ui">跳过片头</span> 按钮。</li>
+  </ul>
+  <h2 id="cinema-play">播放</h2>
+  <p>播放器会自动加载和视频同名的外挂字幕，在播放器右下角 <span class="ui">字幕</span> 里切换或关闭，对不上口型时在 <span class="ui">设置</span> 里拖动 <span class="ui">字幕延迟</span>。ASS/SSA 特效字幕会保留斜体、粗体、下划线，并按原字幕的位置显示在画面顶部、中间或指定位置；绘图和逐字特效这类网页字幕显示不了的内容会被略去。MKV 里的内封文字字幕（SRT、ASS）也在菜单里：本地文件选中就显示；115 上的文件从当前画面开始边读边显示，读完后保存下来，下次直接显示。图形字幕（PGS 等）和网盘插件里的影片暂不支持。内封的外文字幕也可以用 <a href="#library-preview-subtitles">补齐简中字幕</a> 翻译成简体中文。播放地址是带签名的临时链接，过期后自动失效，不会泄露 115 凭据。</p>
+  <p><span class="ui">设置</span> 里还可以调播放速度和画面比例。剧集播完会自动接着播下一集，也可以点控制栏的 <span class="ui">下一集</span>；换集时全屏、播放速度和画质都保持不变。右上角的按钮复制播放链接，可以粘贴到 IINA 或 VLC 播放。</p>
+  <h3 id="cinema-danmaku">弹幕</h3>
+  <p>开启 <a href="#plugins-danmaku">弹幕</a> 插件后，播放时画面上会显示弹幕。控制栏有两个弹幕按钮：一个开关弹幕，另一个调整不透明度、显示区域、字号和速度，也可以屏蔽滚动、顶部或底部弹幕。设置会记在这台设备的浏览器里；找不到这部片的弹幕时按钮变暗。</p>
+  <h3 id="cinema-keys">快捷键</h3>
+  <div class="table-wrap"><table>
+    <tr><th>按键</th><th>作用</th></tr>
+    <tr><td><kbd>空格</kbd></td><td>播放、暂停</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>后退、前进 5 秒</td></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>调音量</td></tr>
+    <tr><td><kbd>F</kbd></td><td>全屏</td></tr>
+    <tr><td><kbd>M</kbd></td><td>静音</td></tr>
+    <tr><td><kbd>D</kbd></td><td>开关弹幕</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>依次退出全屏、关闭设置、退出播放</td></tr>
+  </table></div>
+  <p>手机上左右滑动画面可以快进快退，长按可以加速播放，左侧的锁可以防止误触。</p>
+  <h2 id="cinema-quality">画质与音轨</h2>
+  <p>浏览器能放的影片直接播原画，放不了的自动 <a href="#players-transcode">转码</a>，不用手动切换。转码时播放器会标出 <span class="ui">音频转码</span> 或转码后的分辨率。控制栏的 <span class="ui">画质</span> 可以自己选：</p>
+  <ul>
+    <li><span class="ui">自动</span>：优先直连，需要时才转码。</li>
+    <li><span class="ui">原始</span>：画面保持原样，浏览器解不了声音时只转换声音。</li>
+    <li><span class="ui">4K</span>、<span class="ui">1080p</span>、<span class="ui">720p</span>、<span class="ui">480p</span>：按选定的分辨率转码，只列出不高于片源的分辨率。选定后，<span class="ui">设置</span> 里会多出 <span class="ui">码率</span>（每档三种）；片源帧率较高时还可以降低 <span class="ui">帧率</span>。</li>
+    <li><span class="ui">设置</span> → <span class="ui">音轨</span>：片源有多条音轨时可以切换。</li>
+  </ul>
+  <p>画质选择会记在这台设备的浏览器里。在外网每次从 <span class="ui">自动</span> 开始，选择不会保存；需要转码时会先 <a href="#players-transcode-lan">询问</a>。管理员关闭转码时不能选画质和音轨，浏览器放不了的影片可以点 <span class="ui">复制给外部播放器</span>，把链接粘贴到 IINA 或 VLC 播放。</p>
+</section>
+
+<!-- ================= automation ================= -->
+<section id="automation" data-title="自动化">
+  <div class="crumb">日常使用</div>
+  <h1>自动化</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">自动化</span>。工作流让固定的事情按时自动完成；扫描、整理等后台任务的执行情况在 <a href="#tasks">任务记录</a> 查看。</p>
+  <figure class="shot"><a href="assets/shots/automation.jpg" target="_blank" rel="noopener"><img src="assets/shots/automation.jpg" alt="自动化工作流" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+
+  <h2 id="automation-workflows">工作流</h2>
+  <p>每个工作流是一张从左到右执行的流程图：一个触发方式，后面接若干步骤。列表里的卡片显示运行频率、下次运行时间和最近一次的结果；用卡片右上角的开关启用或停用，点 <span class="ui">运行</span> 立即执行一次，点卡片本身打开编辑器。</p>
+  <p>Meridian 自带以下工作流，不能删除，但可以修改或关闭：</p>
+  <div class="table-wrap"><table>
+    <tr><th>名称</th><th>默认频率</th><th>做什么</th><th>默认</th></tr>
+    <tr><td>每日体检</td><td>每天 04:00</td><td>运行一次 <a href="#doctor">系统体检</a>，发现问题时通过 <a href="#plugins-notify">消息通知</a> 推送</td><td>开启</td></tr>
+    <tr><td>订阅追更</td><td>每 2 小时</td><td>对照媒体库更新每个订阅还缺哪几集，移出已经完成的；再 <a href="#discover-acquire">自动下载</a> 缺的内容（没有开启搜索插件时跳过）</td><td>开启</td></tr>
+    <tr><td>STRM 补写</td><td>每天 04:00</td><td>为缺少 STRM / NFO 的影片补写文件；没开启 STRM 导出时直接跳过</td><td>开启</td></tr>
+    <tr><td>记录清理</td><td>每周日 04:00</td><td>删除 30 天前已经结束的任务、整理和运行记录，不删除任何文件</td><td>开启</td></tr>
+    <tr><td>自动整理</td><td>每 30 分钟</td><td>读取 115 文件动态，把待整理目录里的新文件识别入库，用插件接入的网盘直接扫描待整理目录；有新入库时再刷新订阅</td><td>关闭</td></tr>
+    <tr><td>补全媒体信息</td><td>每天 04:00</td><td>为还没探测过的影片读取编码、分辨率、音轨和字幕信息，详见 <a href="#players-mediainfo">媒体信息</a></td><td>关闭</td></tr>
+    <tr><td>补全艺术字</td><td>每天 04:00</td><td>为还没缓存透明艺术字标题（Logo）的 TMDb 影片补全艺术字，按最近更新优先处理</td><td>开启</td></tr>
+    <tr><td>补全季封面</td><td>每天 04:00</td><td>为缺少独立季封面的 TMDb 剧集补全各季海报，让 Emby 客户端正确区分每季封面</td><td>开启</td></tr>
+    <tr><td>补全评分</td><td>每天 04:00</td><td>更新 IMDb 评分，并为还没有烂番茄评分的作品补上，新入库的优先，每次最多 1000 部，见 <a href="#connect-ratings">IMDb 与烂番茄评分</a></td><td>关闭</td></tr>
+    <tr><td>自动洗版</td><td>每天 04:00</td><td>为没达到目标画质的影片和剧集 <a href="#quality-replace">查找更好的版本并替换</a>，每次检查 20 部，同一部 7 天内不重复查，花费受 <a href="#discover-points">资源渠道</a> 的上限约束</td><td>关闭</td></tr>
+    <tr><td>播放池测速</td><td>每天 04:00</td><td>给每个 115 账号测一次速，播放池会优先用更快的账号（消耗少量流量）</td><td>关闭</td></tr>
+  </table></div>
+  <div class="note">按天或按周运行的维护工作流默认集中在每天 <code>04:00</code> 窗口触发（同时最多运行两个，其余排队执行），集中跑完后方便 NAS 硬盘休眠。</div>
+  <div class="note warn">「自动整理」会按媒体库设置移动网盘上的文件，确认待整理目录和整理规则都设好后再开启。</div>
+  <p>定时按服务器时区计算，也就是 compose 里的 <code>TZ</code>（默认 <code>Asia/Shanghai</code>）。服务停机期间错过的定时，启动后会补跑一次。</p>
+
+  <h2 id="automation-editor">编辑工作流</h2>
+  <p>点 <span class="ui">新建工作流</span> 输入名称即可创建，新工作流默认关闭。编辑器分三块：</p>
+  <ul>
+    <li><strong>左侧步骤列表</strong>：按类别分组。鼠标停在步骤上会显示它具体做什么。点一下就会接在当前选中的步骤后面（没选中时接在最后一步后面），也可以直接拖到画布上。</li>
+    <li><strong>画布</strong>：从步骤右侧的圆点拖到另一个步骤左侧的圆点即可连线；选中连线或步骤后按 <kbd>Delete</kbd> 删除。<span class="ui">条件判断</span> 有 <span class="ui">是</span>、<span class="ui">否</span> 两个出口，只有满足条件的那一路会继续执行。</li>
+    <li><strong>右侧面板</strong>：选中步骤时可改名称、参数、失败重试次数，以及仍然失败时是停止还是继续后面的步骤；不选步骤时点 <span class="ui">运行记录</span>，可修改工作流名称、说明并查看历史。</li>
+  </ul>
+  <p>触发方式只能有一个：点 <span class="ui">定时</span> 或 <span class="ui">手动</span> 会替换现有的触发方式。保存时会检查流程，例如有步骤没连上、出现循环、参数超出范围，问题会列在画布上方，对应的步骤标红，点问题可以定位到步骤。</p>
+
+  <h2 id="automation-runs">运行与记录</h2>
+  <p>点 <span class="ui">立即运行</span> 会先保存再执行。运行中画布会实时着色：绿色是成功，红色是失败，变暗表示这次没有走到该步骤。鼠标停在步骤上可以看到它这次的结果。</p>
+  <p>运行记录列出每次运行的状态、触发方式、耗时和摘要，点开能看到逐步日志；正在运行的可以点 <span class="ui">取消运行</span>。同一个工作流同一时间只运行一份，全部工作流最多同时运行两个，其余的排队等待。</p>
+
+</section>
+
+<!-- ================= plugins ================= -->
+<section id="plugins" data-title="插件中心">
+  <div class="crumb">日常使用</div>
+  <h1>插件中心</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">插件中心</span>。每个插件是一张卡片，用开关启用或停用，点开修改设置。默认按状态分组，已启用的插件排在前面；也可按功能查看或自定义分组，在组内拖动卡片或点 <span class="ui">排序</span> 用按钮调整顺序。</p>
+  <figure class="shot"><a href="assets/shots/plugins.jpg" target="_blank" rel="noopener"><img src="assets/shots/plugins.jpg" alt="插件中心" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+
+  <h2 id="plugins-market">插件仓库</h2>
+  <p>内置插件之外的插件从插件仓库安装。点插件中心右上角的 <span class="ui">插件仓库</span>，窗口里列出所有仓库和它们提供的插件。官方仓库 <code>Alumos/meridian-plugins</code> 已经内置。</p>
+  <ul>
+    <li><strong>安装</strong>：点 <span class="ui">安装</span>，确认插件要用到的权限后再点 <span class="ui">确认安装</span>。装好的插件出现在插件中心，默认停用，填好设置再打开开关。</li>
+    <li><strong>添加第三方仓库</strong>：在输入框里填 GitHub 仓库，如 <code>owner/repo</code> 或仓库网址，点 <span class="ui">添加</span>。Meridian 读取仓库默认分支上的 <code>index.json</code>；要指定分支，填 <code>https://github.com/owner/repo/tree/分支名</code>。也可以直接填 <code>index.json</code> 的完整地址。第三方插件没有经过审核，只添加你信任的仓库。</li>
+    <li><strong>更新</strong>：仓库里有新版本时按钮变成 <span class="ui">更新到 x.y.z</span>，更新后设置和密钥保持不变。打开仓库窗口时，超过 30 分钟未同步的索引会自动刷新；也可以点右上角按钮立即刷新。</li>
+    <li><strong>卸载</strong>：在插件的设置窗口左下角点 <span class="ui">卸载</span>，再点一次确认。插件的设置和密钥会一起删除；网盘插件还会清掉这个网盘在媒体库里的条目，见 <a href="#plugins-quark">夸克网盘</a>。</li>
+  </ul>
+  <p>装不上的插件会说明原因，例如需要更新版本的 Meridian，或者与内置插件重名。安装包会按仓库索引里的 SHA-256 校验，下载内容被改动过就拒绝安装。</p>
+
+  <p>安装并启用榜单插件后，到 <a href="#discover">发现与订阅</a> 选择对应榜单，例如 Bangumi 新番日历。未配置 TMDb 也能浏览；没有对应 TMDb 条目的作品可打开来源页查看。</p>
+
+  <h2 id="plugins-notify">消息通知</h2>
+  <p>把 Meridian 的动静推送到手机。默认是关闭的，填好渠道后打开开关即可。Telegram 由 <a href="#plugins-telegram">Telegram 机器人</a> 负责，推送和交互是同一个机器人。支持的渠道：</p>
+  <div class="table-wrap"><table>
+    <tr><th>渠道</th><th>需要填写</th></tr>
+    <tr><td><span class="ui">Bark</span></td><td>设备密钥（Bark App 首页推送地址里 <code>api.day.app/</code> 后面那一段）；自建 Bark 服务器时再填服务器地址</td></tr>
+    <tr><td><span class="ui">企业微信群机器人</span></td><td>机器人 Webhook 地址里 <code>key=</code> 后面的那一段</td></tr>
+    <tr><td><span class="ui">Server 酱</span></td><td>SendKey，Server 酱³ 的 <code>sctp</code> 开头的 key 也可以</td></tr>
+    <tr><td><span class="ui">自定义 Webhook</span></td><td>接收地址，Meridian 会 POST 一段 JSON：<code>topic</code>、<code>title</code>、<code>body</code>、<code>level</code>、<code>poster_url</code></td></tr>
+  </table></div>
+  <p>密钥、令牌这类内容和 115 凭据一样加密保存在凭据库里，保存后输入框显示 <span class="ui">已填写</span>，不会再显示明文；需要更换时直接填新的再保存。点 <span class="ui">发送测试通知</span> 会先保存当前设置再发一条测试消息。</p>
+  <p><span class="ui">推送内容</span> 里选择要推送哪些消息：</p>
+  <ul>
+    <li><strong>影片入库</strong>：整理任务结束后十几秒内发送；整理还在进行时，等入库停下 2 分钟再发（一直有新文件入库时最多等 30 分钟），所以一整部剧只发一条，写明入库了哪些季和多少集，例如 <code>S01–S05 · 5 季 · 120 集</code>。每部新入库的影片单独一条，包含片名、年份、TMDB 编号、评分与类型、本次入库的季集、画质（分辨率、片源、编码、HDR、音轨、码率、体积）、入库方式（转存入库、分享入库或本地入库）和简介。同一批入库超过 6 部时（例如批量整理），合成一条汇总消息，剧集同样写明季集。</li>
+    <li><strong>家人求片</strong>：家庭成员提交求片时。</li>
+    <li><strong>工作流出错</strong>：任意工作流运行失败时，附上失败原因。</li>
+    <li><strong>订阅下载与完成</strong>：订阅开始下载、下载失败，以及订阅全部入库时。</li>
+  </ul>
+  <p>想同时推到两个渠道（例如自己用 Bark、家庭群用企业微信），点 <span class="ui">再建一份</span>，每一份有自己的渠道、密钥和推送内容。工作流里的 <span class="ui">发送通知</span> 步骤可以选择发到全部渠道或其中一份。</p>
+
+  <h2 id="plugins-telegram">Telegram 机器人</h2>
+  <p>一个机器人同时负责推送和操作：入库时推送带海报的卡片，平时可以在机器人里搜片、搜资源、订阅，把网盘分享链接或磁力链发给它就能入库。机器人主动连接 Telegram 收消息，NAS 不需要公网地址；Meridian 设置了出网代理时同样走代理。</p>
+  <div class="table-wrap"><table>
+    <tr><th>设置</th><th>填什么</th></tr>
+    <tr><td><span class="ui">机器人令牌</span></td><td>在 Telegram 里找 @BotFather 创建机器人得到的令牌，加密保存</td></tr>
+    <tr><td><span class="ui">会话 ID</span></td><td>允许使用机器人的会话，多个用逗号分隔；推送也发到这些会话。不知道 ID 时，先填令牌并打开开关，再给机器人发送 <code>/start</code>，它会回复当前会话的 ID</td></tr>
+  </table></div>
+  <p>只有填在 <span class="ui">会话 ID</span> 里的会话能操作机器人，机器人以管理员身份执行操作，所以只填你自己或信任的人。<span class="ui">推送内容</span> 的选项与 <a href="#plugins-notify">消息通知</a> 相同。点 <span class="ui">发送测试消息</span> 会用最近入库的一部影片发一张卡片，可以直接看到推送效果。</p>
+  <p>入库卡片包含大图、评分、画质、音轨、字幕、大小、入库方式和 TMDB 链接，简介点一下展开；同一部剧的多集合成一张，大小是这些集的总和。一次入库超过 6 部时，合并成一张汇总表。卡片用到 Telegram 的表格排版，显示不出来时请把 Telegram 客户端更新到最新版。</p>
+  <p>在机器人里可以：</p>
+  <ul>
+    <li><strong>底部菜单</strong>：<span class="ui">搜片</span>、<span class="ui">最近入库</span>、<span class="ui">下载任务</span>、<span class="ui">帮助</span>，也可以用 <code>/search</code>、<code>/recent</code>、<code>/tasks</code>、<code>/help</code>。</li>
+    <li><strong>搜片</strong>：直接发片名，点结果查看海报、简介和是否已在库中，再 <span class="ui">订阅</span> 或搜资源。<span class="ui">聚合搜索</span> 一次问遍所有开启的搜索插件，也可以只点其中一个来源（例如 RE0 或蜜柑计划）；只开启了一个搜索插件时，按钮是 <span class="ui">搜资源</span>。</li>
+    <li><strong>挑选资源</strong>：每个来源的结果单独一条消息，每页 10 条。点编号勾选，可以翻页继续勾，也可以 <span class="ui">全选本页</span>，再点 <span class="ui">获取所选</span> 一次取走：磁力链交给下载器，115 分享逐个列出内容供你选择入库方式；需要积分的资源会先在按钮上标出合计。没取成功的仍保持勾选，可以再试。列表两小时没有操作后失效，重新搜索即可。</li>
+    <li><strong>网盘分享链接</strong>：发送链接（带访问码的整段分享文字也可以），机器人列出分享内容，选 <span class="ui">转存入库</span>（存进待整理目录后自动整理）或 <span class="ui">分享入库</span>（不占网盘空间，需开启「分享直连」，见 <a href="#files-share">分享入库</a>）。夸克的分享链接同样可以发，见 <a href="#plugins-quark">夸克网盘</a>。</li>
+    <li><strong>磁力链和 ed2k</strong>：一条消息可以带多个链接，优先交给 <a href="#plugins-offline115">115 离线下载</a>，下载完成后自动整理入库，入库后收到卡片推送。</li>
+  </ul>
+  <p>同样的操作也可以在后台的 <a href="#assistant">助手</a> 页面完成，不需要配置机器人。</p>
+
+  <h2 id="plugins-torznab">Torznab 搜索</h2>
+  <p>通过 Prowlarr 或 Jackett 搜索资源，供 <a href="#discover-acquire">自动下载</a> 使用。需要填写：</p>
+  <div class="table-wrap"><table>
+    <tr><th>设置</th><th>填什么</th></tr>
+    <tr><td><span class="ui">地址</span></td><td>Prowlarr 索引器的 Torznab Url（如 <code>http://prowlarr:9696/1/api</code>），或 Jackett 的 Copy Torznab Feed 地址</td></tr>
+    <tr><td><span class="ui">API Key</span></td><td>Prowlarr / Jackett 设置页里的 API Key，加密保存</td></tr>
+    <tr><td><span class="ui">分类</span></td><td>可不填。默认电影搜 2000，剧集搜 5000，动画搜 5070 和 5000</td></tr>
+  </table></div>
+  <p>Prowlarr 的每个索引器有各自的地址，想同时搜多个索引器，点 <span class="ui">再建一份</span>。只给出种子下载链接的资源，插件会自己取出磁力链接再交给下载器。</p>
+
+  <h2 id="plugins-re0">RE0</h2>
+  <p>在 RE0 资源站按 TMDb 查找一部片的 115 分享和磁力，供 <a href="#discover-resources">按片搜资源</a> 和 <a href="#discover-acquire">自动下载</a> 使用。资源需要用你的 RE0 账号积分解锁：手动点 <span class="ui">入库</span> 或 <span class="ui">下载</span> 时先确认再扣分，自动下载能花多少由 <a href="#discover-points">资源渠道</a> 的上限决定，默认不花积分。插件还可以 <a href="#plugins-re0-checkin">定时签到</a>。</p>
+  <p>使用前，先用自己的 RE0 账号在 RE0 的「我的应用」里创建应用并等待审核通过；RE0 只对有效 V 或长期 V 用户开放接口。然后在插件里填写：</p>
+  <div class="table-wrap"><table>
+    <tr><th>设置</th><th>填什么</th></tr>
+    <tr><td><span class="ui">Client ID</span></td><td>RE0 应用的 Client ID（<code>app_</code> 开头）</td></tr>
+    <tr><td><span class="ui">应用 Secret</span></td><td>RE0 应用的 Secret，加密保存</td></tr>
+    <tr><td><span class="ui">回调地址</span></td><td>和 RE0 应用里登记的回调地址完全一致。这个地址打不开也没关系，只需要从浏览器地址栏复制它</td></tr>
+  </table></div>
+  <ol>
+    <li>点 <span class="ui">打开授权页</span>，再点出现的 <span class="ui">前往 re0.me</span>，在 RE0 确认授权。</li>
+    <li>授权后浏览器会跳到回调地址，把地址栏里的完整地址（带 <code>code=</code>）粘贴到 <span class="ui">授权后的地址</span>。</li>
+    <li>点 <span class="ui">完成连接</span>，成功后会显示 RE0 账号名和积分。</li>
+  </ol>
+  <p>连接后令牌加密保存，过期时自动续期；RE0 提示授权失效时重新走一遍上面的步骤。<span class="ui">断开</span> 会撤销授权并清除保存的令牌。整个 Meridian 共用这一个 RE0 账号。</p>
+  <h3 id="plugins-re0-checkin">签到与积分</h3>
+  <p>签到需要 RE0 的 <code>write</code> 权限：先在 RE0 给应用申请这个权限，再在插件里把 <span class="ui">定时签到</span> 设为每天的某个时间并保存，然后重新走一遍上面的授权步骤。<span class="ui">签到方式</span> 有两种：</p>
+  <div class="table-wrap"><table>
+    <tr><th>方式</th><th>说明</th></tr>
+    <tr><td><span class="ui">普通签到</span></td><td>每次随机获得 4–10 积分</td></tr>
+    <tr><td><span class="ui">运气签到</span></td><td>波动大，可能扣分</td></tr>
+  </table></div>
+  <p>点 <span class="ui">立即签到</span> 可以马上签到一次，每天只有第一次有效。定时签到的结果记在 <a href="#tasks">任务记录</a>。</p>
+  <p>插件窗口的 <span class="ui">积分</span> 标签显示当前积分，以及签到、解锁带来的每次变动。RE0 不向应用提供积分流水，在 RE0 网站上发生的变动会合并成一条「RE0 站内变动」，逐笔明细点 <span class="ui">站内完整记录</span> 查看。</p>
+
+  <h2 id="plugins-offline115">115 离线下载</h2>
+  <p>把找到的资源交给 115 云下载，不占用 NAS 的带宽和硬盘。文件存进 <a href="#libraries-dirs">默认工作目录</a> 里的待整理目录，下载完成后自动整理入库。下载进度在 <a href="#tasks">任务记录</a> 的「进行中」实时显示，整理和入库后的媒体探测随后也会出现在任务记录里。使用前需要先设置好待整理目录；点 <span class="ui">检查连接</span> 可以确认账号能读取云下载任务。</p>
+
+  <h2 id="plugins-qbittorrent">qBittorrent</h2>
+  <p>把找到的资源交给你自己的 qBittorrent 下载。需要填写：</p>
+  <div class="table-wrap"><table>
+    <tr><th>设置</th><th>填什么</th></tr>
+    <tr><td><span class="ui">地址</span></td><td>qBittorrent WebUI 地址，如 <code>http://192.168.1.10:8080</code></td></tr>
+    <tr><td><span class="ui">用户名</span> / <span class="ui">密码</span></td><td>WebUI 的登录账号；在 qBittorrent 里给 Meridian 设了免登录白名单时可以不填</td></tr>
+    <tr><td><span class="ui">保存位置</span></td><td>qBittorrent 里的保存目录，不填用它的默认目录</td></tr>
+    <tr><td><span class="ui">分类</span></td><td>默认 <code>meridian</code>，方便在 qBittorrent 里区分</td></tr>
+    <tr><td><span class="ui">完成后整理的目录</span></td><td>同一个下载目录在 Meridian 容器里的路径（需要在 <code>MERIDIAN_LOCAL_ROOTS</code> 挂载范围内）。不填则只下载不整理</td></tr>
+  </table></div>
+  <p>同时开着两个下载插件时，订阅使用插件中心里排在前面的那个。</p>
+
+  <h2 id="plugins-media-refresh">媒体服务器刷新</h2>
+  <p>整理入库后通知外部的 Emby、Jellyfin 或 Plex 重新扫描媒体库，新片不用等它们自己的定时扫描就能出现。需要填写：</p>
+  <div class="table-wrap"><table>
+    <tr><th>设置</th><th>填什么</th></tr>
+    <tr><td><span class="ui">类型</span></td><td>Emby、Jellyfin 或 Plex</td></tr>
+    <tr><td><span class="ui">地址</span></td><td>媒体服务器的访问地址，如 <code>http://192.168.1.10:8096</code>（Plex 一般是 <code>:32400</code>）</td></tr>
+    <tr><td><span class="ui">API 密钥</span></td><td>Emby / Jellyfin：控制台「API 密钥」里新建一个；Plex：账号的 <code>X-Plex-Token</code>。加密保存</td></tr>
+  </table></div>
+  <p>点 <span class="ui">测试连接</span> 检查地址和密钥，点 <span class="ui">立即刷新</span> 马上让服务器扫一次。要在入库后自动刷新，在 <a href="#automation-editor">工作流</a> 里加一个 <span class="ui">运行插件任务</span> 步骤并选这个插件，例如在「自动整理」的 <span class="ui">同步 115 动态</span> 后面接 <span class="ui">条件判断（上一步有变化）</span>，再接 <span class="ui">运行插件任务</span>。有多台媒体服务器时点 <span class="ui">再建一份</span>。</p>
+
+  <h2 id="plugins-danmaku">弹幕</h2>
+  <p>在 <a href="#cinema-play">网页影院</a> 里显示弹幕，默认开启，不需要填写任何账号。弹幕按播放进度每两分钟取一段，同一集被看过之后会在内存里保留一段时间，其他家人再看就不用重新获取。<span class="ui">来源</span> 有两种：</p>
+  <div class="table-wrap"><table>
+    <tr><th>来源</th><th>说明</th></tr>
+    <tr><td><span class="ui">内置平台</span></td><td>按片名、年份和集数在 360 影视目录里找到片子在各平台的播放页，读取公开的弹幕。可以分别开关 B 站、腾讯视频、爱奇艺、优酷、芒果 TV；目录里找不到时会再用 B 站自己的搜索找一次</td></tr>
+    <tr><td><span class="ui">自定义弹幕 API</span></td><td>任何兼容 dandanplay 接口（<code>/api/v2</code>）的弹幕服务。<span class="ui">API 地址</span> 填服务的根地址，地址路径里带访问令牌的也可以，加密保存</td></tr>
+  </table></div>
+  <p>点 <span class="ui">检查来源</span> 会用《流浪地球》试一次，告诉你哪些平台能找到弹幕。弹幕匹配依据的是媒体库里的中文片名，识别错了片名时请先 <a href="#organize-fix">纠正识别</a>。想同时使用内置平台和自定义 API，或接入两个不同的弹幕服务，点 <span class="ui">再建一份</span>，播放时会合并所有开启的弹幕插件并去掉重复的弹幕。</p>
+
+  <h3>给外部播放器提供弹幕</h3>
+  <p>在 <span class="ui">插件 → 弹幕 → 外部客户端弹幕接入</span> 复制专用地址，填到支持弹弹play API 的播放器的自定义弹幕源，不是替换 Emby 登录地址。专用地址内含访问密钥，请勿分享或写入公开日志；如泄露，可在同处更换密钥。兼容 <code>emby-plugin-danmu</code> 的客户端或脚本还可凭原有 Emby 登录调用 <code>/api/danmu/{id}/raw</code> 读取 XML。仅支持 Emby 播放的客户端不一定会读取或显示弹幕。</p>
+
+  <h2 id="plugins-quark">夸克网盘</h2>
+  <p>从 <a href="#plugins-market">插件仓库</a> 安装。把夸克网盘作为一个存储账号接入，浏览、分享转存、识别整理、生成 STRM 和播放都与 115 一样用。</p>
+  <ol>
+    <li>打开插件开关，在设置窗口点 <span class="ui">扫码登录</span>，用夸克 App 扫码确认。扫码不可用时，也可以在浏览器登录 <code>pan.quark.cn</code>，把请求里的 Cookie 填进来。</li>
+    <li>到 <a href="#libraries-dirs">媒体库目录</a> 点 <span class="ui">默认目录</span>，账号选夸克网盘，设好待整理、媒体库和未识别目录，或点 <span class="ui">自动创建</span>。</li>
+    <li>在 <a href="#files">文件管理</a> 里切换到夸克网盘，点 <span class="ui">转存分享</span> 粘贴夸克分享链接，或者把链接直接发给 <a href="#assistant">助手</a>、<a href="#plugins-telegram">Telegram 机器人</a>；也可以自己把文件放进待整理目录，再 <a href="#libraries-scan">扫描入库</a>，或打开 <a href="#automation-workflows">自动整理</a> 工作流。</li>
+  </ol>
+  <p>要接入多个夸克账号，在设置窗口点 <span class="ui">再建一份</span>。</p>
+  <div class="note">
+    <strong>默认播放原画，经过 NAS 转发</strong>
+    <p>夸克的原画地址要带着登录信息才能打开，播放器做不到，所以视频由 Meridian 转发给播放器，会占用 NAS 的带宽，在外网播放时受家里上行速度限制。115 仍然是直链播放。</p>
+  </div>
+  <p>想让播放器直接从夸克取视频，在设置窗口的 <span class="ui">直链播放（夸克 TV）</span> 点 <span class="ui">扫码启用</span>，再用夸克 App 扫一次码。启用后，夸克会给出它能直接播放的最高一档：H.264 的 MP4 通常就是原文件；MKV、4K 和杜比视界影片则是夸克转码过的版本，画质会明显降低，音轨也可能不全。取不到直链时自动改回转发原画。在网页里播放时，画质选 <span class="ui">原始</span> 可以看原画。媒体信息、字幕和服务器转码始终读取原文件。这个登录使用夸克 TV 应用的接口，登录凭据由该应用的服务方 <code>api.extscreen.com</code> 换取和续期，不需要时点 <span class="ui">停用</span> 即可。</p>
+  <p>夸克网盘不支持直连入库、网盘内复制、查看回收站和上传本地文件；在 Meridian 里删除的文件会进入夸克的回收站，可以在夸克 App 里找回。</p>
+  <p>关闭插件后，夸克里的影片暂时无法播放，媒体库条目保留，重新打开即可恢复。<strong>卸载</strong>会清掉与这个账号有关的一切：登录信息、默认目录、媒体库条目，以及为它们生成的 STRM、NFO、字幕和图片，确认前会显示涉及多少部作品。夸克网盘里的文件不会动，115 和本地的内容不受影响。有任务正在处理这个网盘时，需要等任务结束才能卸载。</p>
+
+  <h2 id="plugins-theme">全局外观主题</h2>
+  <p>支持全局外观的插件在开启后会改变 Meridian 网页的配色、毛玻璃与按钮，关闭即恢复各浏览器原有的 Meridian 外观设置。主题只提供预设外观参数，不能向网页注入样式表或脚本。外部壁纸由 Meridian 代理读取，初始地址与每次重定向都只允许插件声明或设置里填写的 HTTPS 来源；同一壁纸源切换时偶发失败会自动重试并保留上一张，无可用图片时只显示主题配色。外部 Emby 播放器的界面不受影响。</p>
+
+  <h2 id="plugins-nuvio-badges">Nuvio 媒体徽章</h2>
+  <p>从 <a href="#plugins-market">插件仓库</a> 安装并启用后，可在内置 Web 影院的首页横幅、海报墙卡片、剧集详情、分集列表和播放器底部规格栏展示 4K、杜比视界、HDR10+、杜比全景声、DTS:X、7.1 声道、HEVC、REMUX 等媒体规格图标，与全局外观主题互补共存。</p>
+  <ul>
+    <li><strong>风格包与自定义链接</strong>：内置 14 套来自 nuviobadges.com 的主流社区风格包，也支持选择自定义链接并粘贴 HTTPS Nuvio JSON 地址；若自定义图标托管在第三方 CDN，可在图床地址栏填写域名放行。</li>
+    <li><strong>按探测状态展示</strong>：默认开启「仅对已探测文件显示徽章图标」，方便在分集列表中一眼区分哪些剧集已完成媒体流探测；所有图标均由 Meridian 服务端代理验证光栅格式并缓存同源返回。</li>
+  </ul>
+
+  <h2 id="plugins-media-cover">动态封面</h2>
+  <p>从 <a href="#plugins-market">插件仓库</a> 安装。用每个媒体库里的海报和剧照生成封面，Emby、Jellyfin 等客户端连接 Meridian 时，在首页的媒体库列表里就能看到。需要填写：</p>
+  <div class="table-wrap"><table>
+    <tr><th>设置</th><th>填什么</th></tr>
+    <tr><td><span class="ui">风格</span></td><td>16 种风格：序幕、巨幕、404、预告、环幕、景深、详情、扇面、百叶、对开、月洞、展墙、焦距、叠影、胶卷、窥视。选 <span class="ui">轮换</span>，每次生成会换一种，同一次里不同媒体库的风格也不同。</td></tr>
+    <tr><td><span class="ui">格式</span></td><td><span class="ui">动态 GIF</span>（384×216，12 秒循环）或 <span class="ui">静态 JPEG</span>（1280×720）</td></tr>
+    <tr><td><span class="ui">媒体库</span></td><td>要生成封面的媒体库名称，用逗号分隔；不填表示全部</td></tr>
+    <tr><td><span class="ui">标题</span></td><td>可不填。格式为 <code>媒体库=主标题|副标题</code>，多条用分号分隔，例如 <code>电影=院线热映|MOVIES；剧集=追剧</code>。不填时主标题用媒体库名称，副标题按类型显示 MOVIES、TV SHOWS、ANIME 或 COLLECTION</td></tr>
+    <tr><td><span class="ui">自动更新</span></td><td><span class="ui">关闭</span>、<span class="ui">每隔</span> 几小时、<span class="ui">每天</span> 或 <span class="ui">每周</span> 的固定时间，默认每天 04:00，按服务器时区（TZ）计算。保存设置后重新开始计时</td></tr>
+    <tr><td><span class="ui">同步到媒体服务器</span></td><td>可选。另有一台独立的 Emby 或 Jellyfin 时，选择类型并填写地址和 API 密钥，封面会按媒体库名称同步过去</td></tr>
+  </table></div>
+  <p>点 <span class="ui">立即生成</span> 马上生成一次，还没有海报和剧照的媒体库会被跳过。插件打开后会按 <span class="ui">自动更新</span> 定时重新生成，不需要另建工作流。</p>
+  <p>已安装旧版时，可在 <span class="ui">插件仓库</span> 直接更新，无需卸载；现有设置、密钥和自动更新计划会保留。</p>
+
+  <h2 id="plugins-sandbox">插件的权限</h2>
+  <p>插件运行在隔离的沙箱里：</p>
+  <ul>
+    <li>只能访问它声明过的网址，以及你在设置里填写的服务器地址。访问其他网址会被拦截，并记入体检。</li>
+    <li>不能读写服务器上的文件，也读不到环境变量和其他插件的数据。</li>
+    <li>只能读取它自己声明、并且你已经填写的密钥。</li>
+    <li>只有声明了媒体库权限的插件（如 <a href="#plugins-media-cover">动态封面</a>）才能读取媒体库的片名和图片；更换媒体库封面需要单独的权限。</li>
+    <li>单次运行有计算量、内存（64 MB，弹幕插件读取整集弹幕时为 256 MB，网盘插件为 128 MB，处理媒体库图片的插件为 512 MB）和时间（30 秒，网盘插件为 1 分钟，处理媒体库图片的插件为 10 分钟）上限，卡死的插件会被强制停止，不影响 Meridian 本身。</li>
+  </ul>
+  <p>点开插件的 <span class="ui">详细信息</span> 可以看到它的版本、来源和可访问的网址。插件上次运行失败时，设置窗口底部会显示失败原因。</p>
+</section>
+
+<!-- ================= users ================= -->
+<section id="users" data-title="用户与权限">
+  <div class="crumb">管理</div>
+  <h1>用户与权限</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">用户与权限</span>。统一管理网页影院与 Emby / Infuse 客户端的家庭账号。</p>
+  <figure class="shot"><a href="assets/shots/users.jpg" target="_blank" rel="noopener"><img src="assets/shots/users.jpg" alt="用户与权限" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+  <div class="table-wrap"><table>
+    <tr><th>角色</th><th>能做什么</th></tr>
+    <tr><td><span class="ui">超级管理员</span></td><td>全部后台功能</td></tr>
+    <tr><td><span class="ui">家庭成员</span></td><td>使用内置影院与客户端播放，可以求片</td></tr>
+    <tr><td><span class="ui">访客</span></td><td>只能观看被授权的媒体库</td></tr>
+  </table></div>
+  <p>每个账号还可以设置：</p>
+  <ul>
+    <li><strong>可见媒体库</strong>：例如只给孩子开放动画库。</li>
+    <li><strong>分级上限</strong>：例如 <code>PG-13</code>，留空表示不限制。</li>
+    <li><strong>专属 115 播放小号</strong>：这个账号播放时固定用哪个 115 账号取直链；选 <span class="ui">跟随片源默认账号</span> 则走播放分流池。</li>
+  </ul>
+  <p>影片不在专属小号里时，不需要先转存：Meridian 会把影片秒传到小号根目录的 <code>Meridian 临时播放</code> 文件夹再播放，不消耗流量；临时文件一小时没人播放就自动删除。打开影片详情页时，Meridian 会提前取好这部影片（剧集是接下来要看的一集）的直链：网页影院里连秒传也一并做好，Emby 客户端只提前取直链。看完一集开头后，会预先准备下一集，所以点播放和连播几乎不用等。秒传要由存放影片的账号协助校验，这个账号停用、登录失效或处于风控冷却时，小号播不了还没秒传过的影片。分享直连入库的影片任何账号都能直接播放，不需要秒传。</p>
+</section>
+
+<!-- ================= presets ================= -->
+<section id="presets" data-title="预设与规则">
+  <div class="crumb">管理</div>
+  <h1>预设与规则</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">预设与规则</span>。四项核心预设决定 Meridian 怎么整理你的片库，每项都有官方推荐方案，也可以可视化微调。</p>
+  <figure class="shot"><a href="assets/shots/presets.jpg" target="_blank" rel="noopener"><img src="assets/shots/presets.jpg" alt="预设与规则" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+  <div class="table-wrap"><table>
+    <tr><th>预设</th><th>决定什么</th></tr>
+    <tr><td><span class="ui">命名模板</span></td><td>整理后的文件夹与文件名格式</td></tr>
+    <tr><td><span class="ui">分类目录</span></td><td>电影、剧集、动画等如何分到不同目录，并据此生成媒体库</td></tr>
+    <tr><td><span class="ui">洗版优先级</span></td><td>不同画质、编码、音轨的打分，以及何时停止升级</td></tr>
+    <tr><td><span class="ui">115 风控护号</span></td><td>请求频率、并发、冷却时间，越保守越不容易触发风控</td></tr>
+  </table></div>
+  <p>每次保存都会生成新版本，可以写一句修改备注，随时回滚到旧版本。修改分类后到 <a href="#libraries-create">媒体库目录</a> 同步一次；修改洗版规则后按提示 <span class="ui">重算存量</span>。</p>
+</section>
+
+<!-- ================= settings ================= -->
+<section id="settings" data-title="系统与凭据库">
+  <div class="crumb">管理</div>
+  <h1>系统与凭据库</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">系统与凭据库</span>。</p>
+  <div class="table-wrap"><table>
+    <tr><th>分组</th><th>内容</th></tr>
+    <tr><td><span class="ui">版本</span></td><td>当前版本、最新版本，检查更新与 <a href="#update-console">一键更新</a>、<a href="#settings-restart">重启服务</a></td></tr>
+    <tr><td><span class="ui">网页播放转码</span></td><td>启用转码、硬件加速、同时转码的数量、外网转码前是否先确认、转码缓存的上限和保留时间，见 <a href="#players-transcode">网页播放转码</a></td></tr>
+    <tr><td><span class="ui">存储与 STRM</span></td><td>STRM 目录、STRM 访问地址、图片缓存、本地媒体目录；整理时是否生成 <code>.strm</code>、<code>.nfo</code>、伴生字幕、海报与剧照</td></tr>
+    <tr><td><span class="ui">网络代理</span></td><td>见 <a href="#connect-proxy">网络代理</a></td></tr>
+    <tr><td><span class="ui">TMDb 刮削</span></td><td>密钥、元数据语言、API 地址、图片 CDN</td></tr>
+    <tr><td><span class="ui">烂番茄评分</span></td><td>见 <a href="#connect-ratings">IMDb 与烂番茄评分</a></td></tr>
+    <tr><td><span class="ui">AI 助手</span></td><td>见 <a href="#connect-ai">AI 辅助识别</a></td></tr>
+    <tr><td><span class="ui">配置备份与恢复</span></td><td>按分类勾选导出目录、媒体库、凭据库、插件与自动化配置为 JSON（支持密码加密），导入时可预览差异并选择增量合并或覆盖恢复，方便在新实例快速重建</td></tr>
+    <tr><td><span class="ui">凭据库</span></td><td>所有已保存的 115 凭据、API 密钥，按用途分组，列出每个账号、插件或功能保存了哪些内容。全部用主密钥加密，页面上不会显示明文</td></tr>
+  </table></div>
+  <div class="note warn">
+    <strong>主密钥 master.key</strong>
+    <p>凭据库里的所有内容都用配置目录下的 <code>master.key</code> 加密。丢失它就无法解密已保存的 115 账号和 API 密钥，只能重新绑定。请把它和配置目录一起备份。</p>
+  </div>
+
+  <h2 id="settings-restart">重启服务</h2>
+  <p>在 <span class="ui">版本</span> 卡片点击 <span class="ui">重启服务</span>，Meridian 容器会重新启动，数据库和缓存不受影响。有任务在执行或排队时也可以重启，正在播放的影片会中断。恢复后页面自动打开 <a href="#tasks-active">任务记录</a>，由你选择继续还是取消没做完的任务。</p>
+  <p>重启靠 Docker 把容器拉起来，所以 compose 里的 <code>restart: unless-stopped</code> 要保留。</p>
+</section>
+
+<!-- ================= doctor ================= -->
+<section id="doctor" data-title="系统体检">
+  <div class="crumb">运维</div>
+  <h1>系统体检</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">系统体检</span>。一键检查 Meridian 依赖的各个部分，打开页面时自动检查一次，点 <span class="ui">重新检查</span> 再查一次。</p>
+  <figure class="shot"><a href="assets/shots/doctor.jpg" target="_blank" rel="noopener"><img src="assets/shots/doctor.jpg" alt="系统体检" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
+  <p>检查项包括：数据库、缓存、时区、每个启用的 115 账号（是否在线、风控状态、剩余空间）、TMDb 连接、ffprobe、插件（最近一次运行是否失败、24 小时内有没有越权访问被拦截）、图片缓存目录和 STRM 目录能否写入、任务队列积压、待人工匹配的文件、失效的分享、最近 24 小时失败的工作流。</p>
+  <p>每项显示 <span class="ui">正常</span>、<span class="ui">警告</span> 或 <span class="ui">错误</span>，有问题的单独列在最前面，并给出处理建议；点 <span class="ui">去处理</span> 直接跳到对应页面。正常的项目收成一行，点开查看。内置的「每日体检」工作流每天自动做一次同样的检查，开启了消息通知时会把发现的问题推送给你。</p>
+</section>
+
+<!-- ================= update ================= -->
+<section id="update" data-title="更新与备份">
+  <div class="crumb">运维</div>
+  <h1>更新与备份</h1>
+  <h2 id="update-console">在控制台更新</h2>
+  <p>打开 <span class="ui">系统与凭据库</span>，最上面的 <span class="ui">版本</span> 显示当前版本和镜像仓库里的最新版本（每 30 分钟最多查一次，点 <span class="ui">检查更新</span> 立即查），下面列出新版本的更新内容；已是最新时列出当前版本的。启用一键更新后，有新版本时点 <span class="ui">更新到 vX</span>，再点一次确认，Meridian 容器就会用新镜像重建，期间服务中断几十秒，完成后页面自动刷新。数据库容器不会被动到。</p>
+  <p>一键更新需要两个条件：</p>
+  <ul>
+    <li>部署里有 <code>updater</code> 容器：在 <a href="#deploy-compose">生成器</a> 里勾选 <span class="ui">控制台一键更新</span>；用仓库里的 <code>compose.yaml</code> 时，在 <code>.env</code> 里设置 <code>COMPOSE_PROFILES=updater</code> 和 <code>MERIDIAN_UPDATER_TOKEN</code>。</li>
+    <li>镜像标签是 <code>latest</code>。固定到完整版本号时只显示有新版本，需要改 <code>.env</code> 里的 <code>MERIDIAN_IMAGE</code>。</li>
+  </ul>
+  <p>updater 不映射端口，只有同一编排里的 Meridian 能访问它，并且要带上更新令牌。它需要挂载 <code>/var/run/docker.sock</code> 才能重建容器，只会处理带 <code>com.centurylinklabs.watchtower.enable</code> 标签的 Meridian。</p>
+
+  <h2 id="update-pull">用命令更新</h2>
+  <p>在部署目录执行：</p>
+  <pre class="block"><button class="copy">复制</button><code>docker compose pull
+docker compose up -d</code></pre>
+  <p>数据库结构的升级会在新版本启动时自动完成。</p>
+  <p>想回到旧版本时，把镜像标签改成想回到的版本号 <code>x.y.z</code>，再执行上面两条命令。注意：降级前请先确认没有跨越数据库结构变更，稳妥的做法是先恢复对应时间点的备份。</p>
+
+  <h2 id="update-backup">备份</h2>
+  <p>需要备份的只有两样：</p>
+  <ul>
+    <li><strong>配置目录</strong>（默认 <code>data/config</code>）：包含 <code>master.key</code>。</li>
+    <li><strong>数据库</strong>：推荐用逻辑备份，不需要停机。</li>
+  </ul>
+  <pre class="block"><button class="copy">复制</button><code><span class="c"># 在部署目录执行，生成带日期的数据库备份</span>
+docker compose exec -T postgres pg_dump -U meridian -d meridian -Fc > meridian-$(date +%F).dump
+cp -a data/config "config-$(date +%F)"</code></pre>
+  <p>恢复时先启动一套全新的部署，再导入：</p>
+  <pre class="block"><button class="copy">复制</button><code>docker compose stop meridian
+docker compose exec -T postgres pg_restore -U meridian -d meridian --clean --if-exists < meridian-2026-12-04.dump
+docker compose start meridian</code></pre>
+  <p>图片缓存（<code>data/cache</code>）和 STRM 目录都可以重新生成，不备份也不会丢数据。</p>
+</section>
+
+<!-- ================= nas ================= -->
+<section id="nas" data-title="NAS 目录与权限">
+  <div class="crumb">运维</div>
+  <h1>NAS 目录与权限</h1>
+  <p class="lead">容器以 root 启动，先把配置、缓存、STRM 目录的属主改成 <code>PUID:PGID</code>，再降权为这个用户运行。所以 Meridian 写出的所有文件都归你指定的用户所有。</p>
+  <h2 id="nas-puid">设置 PUID 与 PGID</h2>
+  <ol class="steps">
+    <li><strong>查 uid/gid</strong>SSH 登录 NAS，执行 <code>id 你的用户名</code>，记下 <code>uid=</code> 和 <code>gid=</code> 后面的数字。</li>
+    <li><strong>写入配置</strong>填到 <code>.env</code>（或生成器）的 <code>PUID</code>、<code>PGID</code>。</li>
+    <li><strong>重启</strong>执行 <code>docker compose up -d</code>，日志里会出现“修正 … 属主为 …”的提示。</li>
+  </ol>
+  <h2 id="nas-media">本地媒体目录</h2>
+  <p><code>/media</code> 的属主永远不会被修改。如果要对本地文件做硬链接或拷贝整理，请确认这个用户对媒体目录有读写权限：群晖在 <span class="ui">控制面板 → 共享文件夹 → 编辑 → 权限</span> 里给该用户勾选可读写。</p>
+  <h2 id="nas-ssd">固态盘与机械盘</h2>
+  <p>配置目录和数据库建议放固态盘；图片缓存体积较大、读多写少，可以放机械盘，在 <code>.env</code> 里分别修改 <code>MERIDIAN_CONFIG_DIR</code>、<code>MERIDIAN_POSTGRES_DIR</code> 和 <code>MERIDIAN_CACHE_DIR</code> 即可。</p>
+</section>
+
+<!-- ================= faq ================= -->
+<section id="faq" data-title="常见问题">
+  <div class="crumb">运维</div>
+  <h1>常见问题</h1>
+
+  <h2 id="faq-open">页面打不开</h2>
+  <ol>
+    <li>在部署目录执行 <code>docker compose ps</code>，确认 meridian 和 postgres 都是 <code>healthy</code>。</li>
+    <li>如果 meridian 不健康，查看日志：<code>docker compose logs --tail=100 meridian</code>。</li>
+    <li>确认端口没有被其他程序占用，NAS 防火墙放行了这个端口。</li>
+  </ol>
+
+  <h2 id="faq-restart">meridian 容器反复重启</h2>
+  <p>先用 <code>docker compose logs --tail=100 meridian</code> 看开头几行。Meridian 默认使用 jemalloc 内存分配器，启动前会先自检，个别系统不兼容时自动改用系统自带的分配器，日志里会有 <code>jemalloc 自检失败</code> 的提示。如果日志提示 <code>问题不在内存分配器</code>，或者日志完全为空，请在 <code>meridian</code> 的 <code>environment</code> 里设置 <code>MERIDIAN_ALLOCATOR: system</code>（使用 <code>.env</code> 的部署改 <code>.env</code> 里的同名项），再执行 <code>docker compose up -d</code> 试试；仍然失败时，带上日志和 NAS 系统版本反馈。</p>
+
+  <h2 id="faq-db">日志提示连不上数据库</h2>
+  <p>最常见的原因是部署后又改了数据库密码。PostgreSQL 只在第一次初始化时使用 <code>POSTGRES_PASSWORD</code>，请把 <code>compose.yaml</code> 或 <code>.env</code> 里的密码改回最初的值。</p>
+
+  <h2 id="faq-db-memory">入库后数据库容器的内存没有回落</h2>
+  <p>入库时 Meridian 会同时开多条数据库连接，任务结束后，多出来的连接会在 5 分钟左右陆续关闭，它们占用的内存随之释放。PostgreSQL 还会把读过的数据留在自己的缓存里，最多约 128 MB，这部分不会随任务结束而释放，是正常现象，重启 postgres 容器才会清空。</p>
+
+  <h2 id="faq-password">忘记管理员密码</h2>
+  <p>目前没有找回入口。如果还有其他管理员账号，可以用它在 <a href="#users">用户与权限</a> 里重设密码。</p>
+
+  <h2 id="faq-115">115 扫码后提示风控或熔断</h2>
+  <p>在 <span class="ui">网盘号池管理</span> 查看账号状态。熔断期间 Meridian 会暂停对该账号的请求，冷却后自动恢复；频繁触发时，把 <a href="#presets">115 风控护号</a> 预设调得更保守，或在播放分流池里加入更多小号。</p>
+
+  <h2 id="faq-web-play">网页能打开但播放没有画面或声音</h2>
+  <p>浏览器解不了的编码（HEVC、杜比视界、DTS、TrueHD 等）需要转码才能播放：</p>
+  <ol>
+    <li>到 <span class="ui">系统与凭据库</span> → <span class="ui">网页播放转码</span>，确认 <span class="ui">启用转码</span> 已打开。在外网播放时，点提示里的 <span class="ui">转码播放</span> 并确认，见 <a href="#players-transcode-lan">在外网转码</a>。</li>
+    <li>在播放器的 <span class="ui">画质</span> 菜单里选回 <span class="ui">自动</span>，或者直接选 <span class="ui">1080p</span>。</li>
+    <li>能播放但总在缓冲，说明 NAS 转得不够快或带宽不够：选低一档画质，或 <a href="#deploy-gpu">启用显卡硬件加速</a>。</li>
+  </ol>
+  <p>ISO 原盘不能在网页里播放，请改用 Emby 客户端或 Infuse，见 <a href="#players-codec">编码兼容</a>。</p>
+
+  <h2 id="faq-strm">外部 Emby 扫了 STRM 但播放失败</h2>
+  <p>打开任意一个 <code>.strm</code> 文件看里面的地址。如果是 <code>127.0.0.1</code>，说明没有填写 <span class="ui">STRM 访问地址</span>；填写后点击 <span class="ui">为已入库影片生成</span> 重写，见 <a href="#players-strm">交给外部 Emby / Jellyfin 扫库</a>。如果地址正确仍然播不了，在媒体服务器所在的机器上用浏览器打开这个地址，检查网络是否连通。</p>
+
+  <h2 id="faq-organize">扫描后没有入库</h2>
+  <ol>
+    <li>确认扫描模式不是 <span class="ui">模拟预览</span>。</li>
+    <li>到 <a href="#automation">自动化</a> 看任务是否还在排队或已失败。</li>
+    <li>到 <a href="#organize">入库与整理</a> 筛选 <span class="ui">待人工匹配</span>，补上 TMDb ID。</li>
+  </ol>
+
+  <h2 id="faq-poster">没有海报和简介</h2>
+  <p>检查 <span class="ui">系统与凭据库</span> → <span class="ui">TMDb 刮削</span> 是否填了密钥；NAS 访问 TMDb 不畅时，修改 <span class="ui">API 地址</span> 和 <span class="ui">图片 CDN</span>。修改后对相关条目重新识别即可补上。</p>
+
+  <h2 id="faq-strm-write">STRM 或缓存目录写不进去</h2>
+  <p>检查 <code>PUID</code>、<code>PGID</code> 是否是对 NAS 目录有写权限的用户，见 <a href="#nas">NAS 目录与权限</a>。</p>
+
+  <h2 id="faq-key">账号凭据失效或提示无法解密</h2>
+  <p>多半是迁移或重新部署时漏了 <code>master.key</code>，此时启动日志会提示有凭据无法用当前主密钥解密。把原来配置目录里的 <code>master.key</code> 复制回同一位置后重启即可。如果已经丢失，在 <span class="ui">网盘号池管理</span> 里用每个账号原来的通道重新扫码（账号卡片上显示的通道），账号会原地刷新，媒体库和设置保持不变；其他 API 密钥需要重新填写。</p>
+</section>
+
+</main>
+</div>
+
+<dialog class="search-dialog">
+  <input type="search" placeholder="搜索：PUID、扫码、STRM、洗版…" aria-label="搜索文档">
+  <ul class="search-results"></ul>
+</dialog>
+
+<script src="assets/site.js"></script>
+<script src="assets/docs.js"></script>
+</body>
+</html>

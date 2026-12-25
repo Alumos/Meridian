@@ -1,0 +1,277 @@
+name: Build & Publish Docker Image
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional custom tag (defaults to edge)"
+        required: false
+        default: ""
+      p115_ref:
+        description: "Optional p115-rs branch for test builds (defaults to main)"
+        required: false
+        default: ""
+      version:
+        description: "Optional version for test builds, e.g. 0.7.0-edge (plugins may require one)"
+        required: false
+        default: ""
+
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - name: Checkout Meridian
+        uses: actions/checkout@v4
+        with:
+          path: meridian
+
+      - name: Require release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          jq -e --arg v "${GITHUB_REF_NAME#v}" '.releases | any(.version == $v)' \
+            meridian/crates/meridian-server/changelog.json > /dev/null \
+            || { echo "::error::crates/meridian-server/changelog.json 里没有 ${GITHUB_REF_NAME} 的更新内容"; exit 1; }
+
+      - name: Checkout sibling p115-rs SDK
+        uses: actions/checkout@v4
+        with:
+          repository: Alumos/p115-rs
+          ref: ${{ github.event.inputs.p115_ref }}
+          path: p115-rs
+
+      - name: Build cached frontend bundle
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: meridian/frontend/pnpm-lock.yaml
+
+      - name: Install frontend deps and build static assets
+        working-directory: meridian/frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Prepare minimal Rust toolchain (skip unused IDE components)
+        run: rm -f meridian/rust-toolchain.toml
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: meridian
+          prefix-key: release-${{ matrix.arch }}
+          # Same key as release-cache.yml, which warms it on main; tag caches are
+          # unreachable by later tags, so tags only restore.
+          shared-key: server
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Compile meridian-server incrementally with cached dependencies
+        working-directory: meridian
+        env:
+          MERIDIAN_COMMIT: ${{ github.sha }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          # 版本号写进二进制，控制台据此检查更新；测试构建可手动指定，否则沿用 Cargo 版本
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            export MERIDIAN_VERSION="${GITHUB_REF_NAME#v}"
+          elif [ -n "${INPUT_VERSION}" ]; then
+            export MERIDIAN_VERSION="${INPUT_VERSION}"
+          fi
+          cp .cargo/config.toml.example .cargo/config.toml
+          cargo build --release -p meridian-server
+          mkdir -p ../prebuilt
+          cp target/release/meridian-server ../prebuilt/meridian-server
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve target repositories and Docker Hub credentials
+        id: targets
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          GHCR_REPO="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          OUTPUT_NAMES="${GHCR_REPO}"
+          DOCKERHUB_ENABLED="false"
+          if [ -n "${DOCKERHUB_USERNAME}" ] && [ -n "${DOCKERHUB_TOKEN}" ]; then
+            HUB_REPO="$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]')/meridian"
+            OUTPUT_NAMES="${OUTPUT_NAMES},${HUB_REPO}"
+            DOCKERHUB_ENABLED="true"
+          fi
+          echo "names=${OUTPUT_NAMES}" >> "$GITHUB_OUTPUT"
+          echo "dockerhub_enabled=${DOCKERHUB_ENABLED}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub (when configured)
+        if: steps.targets.outputs.dockerhub_enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Package and push runtime-ci layer
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: ./meridian
+          file: ./meridian/Dockerfile
+          target: runtime-ci
+          build-contexts: |
+            prebuilt=./prebuilt
+          platforms: ${{ matrix.platform }}
+          provenance: false
+          outputs: 'type=image,"name=${{ steps.targets.outputs.names }}",push-by-digest=true,name-canonical=true,push=true'
+          cache-from: type=gha,scope=runtime-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=runtime-${{ matrix.arch }}
+
+      - name: Record image digest
+        run: |
+          mkdir -p digests
+          printf '%s' "${{ steps.build.outputs.digest }}" > "digests/${{ matrix.arch }}.digest"
+
+      - name: Upload architecture digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digests/${{ matrix.arch }}.digest
+          retention-days: 1
+
+  merge:
+    name: Create Multi-Arch Manifest (GHCR & Docker Hub)
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release notes
+        uses: actions/checkout@v4
+        with:
+          path: meridian
+          sparse-checkout: crates/meridian-server/changelog.json
+          sparse-checkout-cone-mode: false
+
+      - name: Download digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check Docker Hub credentials
+        id: dockerhub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "${DOCKERHUB_USERNAME}" ] && [ -n "${DOCKERHUB_TOKEN}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub (when configured)
+        if: steps.dockerhub.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Determine release tags
+        id: tags
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          TAGS=""
+          if [ -n "${INPUT_TAG}" ]; then
+            TAGS="${INPUT_TAG}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RAW_TAG="${GITHUB_REF#refs/tags/v}"
+            TAGS="${RAW_TAG},latest"
+            if [[ "${RAW_TAG}" =~ ^([0-9]+)\.([0-9]+)\. ]]; then
+              TAGS="${TAGS},${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+            fi
+          else
+            TAGS="edge"
+          fi
+          echo "list=${TAGS}" >> "$GITHUB_OUTPUT"
+
+      # 控制台检查更新时从这里读取新版本的更新内容
+      - name: Prepare release notes annotation
+        run: |
+          echo "CHANGELOG=$(jq -c '.releases |= .[:20]' meridian/crates/meridian-server/changelog.json)" >> "$GITHUB_ENV"
+
+      - name: Publish multi-arch manifest to GHCR
+        run: |
+          GHCR_REPO="ghcr.io/$(echo "${GITHUB_REPOSITORY}" | tr '[:upper:]' '[:lower:]')"
+          AMD64_DIGEST="$(cat digests/amd64.digest)"
+          ARM64_DIGEST="$(cat digests/arm64.digest)"
+          TAG_ARGS=()
+          IFS=',' read -ra TAG_ARR <<< "${{ steps.tags.outputs.list }}"
+          for t in "${TAG_ARR[@]}"; do
+            TAG_ARGS+=(-t "${GHCR_REPO}:${t}")
+          done
+          docker buildx imagetools create "${TAG_ARGS[@]}" \
+            --annotation "index:org.meridian.changelog=${CHANGELOG}" \
+            "${GHCR_REPO}@${AMD64_DIGEST}" \
+            "${GHCR_REPO}@${ARM64_DIGEST}"
+
+      - name: Publish multi-arch manifest to Docker Hub
+        if: steps.dockerhub.outputs.enabled == 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+        run: |
+          HUB_REPO="$(echo "${DOCKERHUB_USERNAME}" | tr '[:upper:]' '[:lower:]')/meridian"
+          AMD64_DIGEST="$(cat digests/amd64.digest)"
+          ARM64_DIGEST="$(cat digests/arm64.digest)"
+          TAG_ARGS=()
+          IFS=',' read -ra TAG_ARR <<< "${{ steps.tags.outputs.list }}"
+          for t in "${TAG_ARR[@]}"; do
+            TAG_ARGS+=(-t "${HUB_REPO}:${t}")
+          done
+          docker buildx imagetools create "${TAG_ARGS[@]}" \
+            --annotation "index:org.meridian.changelog=${CHANGELOG}" \
+            "${HUB_REPO}@${AMD64_DIGEST}" \
+            "${HUB_REPO}@${ARM64_DIGEST}"

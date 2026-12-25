@@ -1,0 +1,676 @@
+//! Typed `PostgreSQL` repositories for `storage_accounts` and `libraries`.
+
+use meridian_core::{
+    DerivedLibrarySpec, LibraryDeliveryMode, SecretScope, SecretVault,
+    derive_libraries_from_classify_config,
+};
+use serde::Serialize;
+use serde_json::{Value, json};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::DbError;
+use crate::secrets::SecretRepo;
+
+/// Redacted projection of `storage_accounts` safe to expose in dashboard APIs.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct StorageAccountSummary {
+    pub id: Uuid,
+    pub driver_type: String,
+    pub display_name: String,
+    pub account_role: String,
+    pub p115_uid: Option<String>,
+    pub p115_ssoent: Option<String>,
+    pub secret_id: Option<Uuid>,
+    pub guard_state: String,
+    pub guard_reason: Option<String>,
+    pub health_score: f32,
+    pub max_concurrency: i32,
+    pub enabled: bool,
+    /// Optional daily playback traffic cap for the playback pool hard gate.
+    pub daily_traffic_limit_bytes: Option<i64>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// Parameters for creating a storage account inside a transaction.
+#[derive(Debug, Clone)]
+pub struct NewStorageAccountParams<'a> {
+    pub id: Option<Uuid>,
+    pub driver_type: &'a str,
+    pub display_name: &'a str,
+    pub account_role: &'a str,
+    pub p115_uid: Option<&'a str>,
+    pub p115_ssoent: Option<&'a str>,
+    pub secret_id: Option<Uuid>,
+    pub max_concurrency: i32,
+}
+
+/// Library record aligned with `0001` through `0004` migrations.
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct LibraryRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub media_kind: String,
+    pub root_path: String,
+    pub delivery_mode: String,
+    pub cloud_action: String,
+    pub local_artifacts: Value,
+    pub pending_cid: Option<String>,
+    pub target_root_cid: Option<String>,
+    pub unrecognized_cid: Option<String>,
+    pub storage_account_id: Option<Uuid>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// Parameters for creating a library inside a transaction.
+#[derive(Debug, Clone)]
+pub struct NewLibraryParams<'a> {
+    pub name: &'a str,
+    pub media_kind: &'a str,
+    pub root_path: &'a str,
+    pub delivery_mode: LibraryDeliveryMode,
+    pub cloud_action: &'a str,
+    pub local_artifacts: &'a Value,
+    pub pending_cid: Option<&'a str>,
+    pub target_root_cid: Option<&'a str>,
+}
+
+/// Optional fields accepted when updating a media library binding.
+#[derive(Debug, Clone, Default)]
+pub struct UpdateLibraryParams {
+    pub root_path: Option<String>,
+    pub delivery_mode: Option<LibraryDeliveryMode>,
+    pub cloud_action: Option<String>,
+    pub pending_cid: Option<Option<String>>,
+    pub target_root_cid: Option<Option<String>>,
+    pub storage_account_id: Option<Option<Uuid>>,
+    pub local_artifacts: Option<Value>,
+}
+
+/// `PostgreSQL` storage account and library repository.
+pub struct StorageAndLibraryRepo;
+
+macro_rules! storage_account_cols {
+    () => {
+        "id, driver_type, display_name, account_role, p115_uid, p115_ssoent, \
+         secret_id, guard_state, guard_reason, health_score, max_concurrency, \
+         enabled, daily_traffic_limit_bytes, created_at"
+    };
+}
+
+macro_rules! library_cols {
+    () => {
+        "id, name, media_kind, root_path, delivery_mode, cloud_action, \
+         local_artifacts, pending_cid, target_root_cid, unrecognized_cid, \
+         storage_account_id, created_at"
+    };
+}
+
+const fn default_cloud_action(mode: LibraryDeliveryMode) -> &'static str {
+    match mode {
+        LibraryDeliveryMode::Hardlink => "hardlink",
+        LibraryDeliveryMode::Strm | LibraryDeliveryMode::CloudDirect => "move_and_rename",
+    }
+}
+
+pub(crate) async fn create_library_from_spec_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    spec: &DerivedLibrarySpec,
+) -> Result<LibraryRecord, DbError> {
+    let local_artifacts = json!({
+        "generate_strm": spec.delivery_mode == LibraryDeliveryMode::Strm,
+        "write_nfo": false,
+        "sync_companion_subtitles": true,
+        "prewarm_images": true
+    });
+    StorageAndLibraryRepo::create_library_tx(
+        tx,
+        NewLibraryParams {
+            name: &spec.name,
+            media_kind: &spec.media_kind,
+            root_path: &spec.root_path,
+            delivery_mode: spec.delivery_mode,
+            cloud_action: default_cloud_action(spec.delivery_mode),
+            local_artifacts: &local_artifacts,
+            pending_cid: spec.pending_cid.as_deref(),
+            target_root_cid: spec.target_root_cid.as_deref(),
+        },
+    )
+    .await
+}
+
+impl StorageAndLibraryRepo {
+    /// Size of all current media files.
+    pub async fn media_bytes(pool: &PgPool) -> Result<i64, DbError> {
+        Ok(sqlx::query_scalar(
+            "SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM media_files WHERE is_current",
+        )
+        .fetch_one(pool)
+        .await?)
+    }
+
+    /// Lists configured storage accounts ordered by creation time.
+    pub async fn list_storage_accounts(
+        pool: &PgPool,
+    ) -> Result<Vec<StorageAccountSummary>, DbError> {
+        let rows = sqlx::query_as::<_, StorageAccountSummary>(concat!(
+            "SELECT ",
+            storage_account_cols!(),
+            " FROM storage_accounts ORDER BY created_at ASC"
+        ))
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
+    }
+
+    /// Creates a storage account row inside an open transaction.
+    pub async fn create_storage_account_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        params: NewStorageAccountParams<'_>,
+    ) -> Result<StorageAccountSummary, DbError> {
+        let id = params.id.unwrap_or_else(Uuid::now_v7);
+        let row = sqlx::query_as::<_, StorageAccountSummary>(concat!(
+            "INSERT INTO storage_accounts ( \
+                 id, driver_type, display_name, account_role, p115_uid, p115_ssoent, \
+                 secret_id, max_concurrency \
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING ",
+            storage_account_cols!()
+        ))
+        .bind(id)
+        .bind(params.driver_type)
+        .bind(params.display_name)
+        .bind(params.account_role)
+        .bind(params.p115_uid)
+        .bind(params.p115_ssoent)
+        .bind(params.secret_id)
+        .bind(params.max_concurrency)
+        .fetch_one(&mut **tx)
+        .await?;
+        Ok(row)
+    }
+
+    /// Lists configured media libraries ordered by creation time.
+    pub async fn list_libraries(pool: &PgPool) -> Result<Vec<LibraryRecord>, DbError> {
+        let rows = sqlx::query_as::<_, LibraryRecord>(concat!(
+            "SELECT ",
+            library_cols!(),
+            " FROM libraries ORDER BY created_at ASC"
+        ))
+        .fetch_all(pool)
+        .await?;
+        Ok(rows)
+    }
+
+    /// Fetches a single configured media library by `library_id`.
+    pub async fn get_library(
+        pool: &PgPool,
+        library_id: Uuid,
+    ) -> Result<Option<LibraryRecord>, DbError> {
+        let row = sqlx::query_as::<_, LibraryRecord>(concat!(
+            "SELECT ",
+            library_cols!(),
+            " FROM libraries WHERE id = $1"
+        ))
+        .bind(library_id)
+        .fetch_optional(pool)
+        .await?;
+        Ok(row)
+    }
+
+    /// Creates a media library row inside an open transaction.
+    pub async fn create_library_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        params: NewLibraryParams<'_>,
+    ) -> Result<LibraryRecord, DbError> {
+        let id = Uuid::now_v7();
+        let row = sqlx::query_as::<_, LibraryRecord>(concat!(
+            "INSERT INTO libraries ( \
+                 id, name, media_kind, root_path, delivery_mode, cloud_action, \
+                 local_artifacts, pending_cid, target_root_cid \
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ",
+            library_cols!()
+        ))
+        .bind(id)
+        .bind(params.name)
+        .bind(params.media_kind)
+        .bind(params.root_path)
+        .bind(params.delivery_mode.as_str())
+        .bind(params.cloud_action)
+        .bind(params.local_artifacts)
+        .bind(params.pending_cid)
+        .bind(params.target_root_cid)
+        .fetch_one(&mut **tx)
+        .await?;
+        Ok(row)
+    }
+
+    /// Atomically encrypts `secret_plaintext` into `secret_vault` and creates a `storage_accounts` row.
+    pub async fn create_storage_account_with_secret(
+        pool: &PgPool,
+        vault: &SecretVault,
+        secret_purpose: &str,
+        secret_plaintext: &str,
+        params: NewStorageAccountParams<'_>,
+    ) -> Result<StorageAccountSummary, DbError> {
+        let mut tx = pool.begin().await?;
+        let secret_meta = SecretRepo::store_tx(
+            &mut tx,
+            vault,
+            SecretScope::StorageAccount,
+            secret_purpose,
+            secret_plaintext.as_bytes(),
+        )
+        .await?;
+
+        let mut account_params = params;
+        account_params.secret_id = Some(secret_meta.id);
+        let account = Self::create_storage_account_tx(&mut tx, account_params).await?;
+        tx.commit().await?;
+        Ok(account)
+    }
+
+    /// Finds the oldest 115 account bound to the same user through the same login client.
+    pub async fn find_p115_account(
+        pool: &PgPool,
+        p115_uid: &str,
+        p115_ssoent: &str,
+    ) -> Result<Option<StorageAccountSummary>, DbError> {
+        let row = sqlx::query_as::<_, StorageAccountSummary>(concat!(
+            "SELECT ",
+            storage_account_cols!(),
+            " FROM storage_accounts \
+             WHERE driver_type = 'p115' AND p115_uid = $1 AND p115_ssoent = $2 \
+             ORDER BY created_at ASC LIMIT 1"
+        ))
+        .bind(p115_uid)
+        .bind(p115_ssoent)
+        .fetch_optional(pool)
+        .await?;
+        Ok(row)
+    }
+
+    /// Replaces an account's credentials in place: stores a new secret, drops the old one and
+    /// clears the circuit breaker. The account id, and everything linked to it, is kept.
+    /// The old secret is never decrypted, so this also recovers from a lost master key.
+    pub async fn replace_storage_account_secret(
+        pool: &PgPool,
+        vault: &SecretVault,
+        account_id: Uuid,
+        secret_purpose: &str,
+        secret_plaintext: &str,
+    ) -> Result<StorageAccountSummary, DbError> {
+        let mut tx = pool.begin().await?;
+        let secret_meta = SecretRepo::store_tx(
+            &mut tx,
+            vault,
+            SecretScope::StorageAccount,
+            secret_purpose,
+            secret_plaintext.as_bytes(),
+        )
+        .await?;
+        let old_secret_id = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT secret_id FROM storage_accounts WHERE id = $1 FOR UPDATE",
+        )
+        .bind(account_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| DbError::NotFound(format!("未找到存储账号 {account_id}")))?;
+        let account = sqlx::query_as::<_, StorageAccountSummary>(concat!(
+            "UPDATE storage_accounts \
+             SET secret_id = $2, guard_state = 'closed', guard_opened_at = NULL, guard_reason = NULL, \
+                 health_score = 100.0, updated_at = now() \
+             WHERE id = $1 RETURNING ",
+            storage_account_cols!()
+        ))
+        .bind(account_id)
+        .bind(secret_meta.id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if let Some(old) = old_secret_id {
+            sqlx::query("DELETE FROM secret_vault WHERE id = $1")
+                .bind(old)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(account)
+    }
+
+    /// Deletes a storage account and cleans up its bound secret row inside a transaction.
+    pub async fn delete_storage_account(pool: &PgPool, account_id: Uuid) -> Result<bool, DbError> {
+        let mut tx = pool.begin().await?;
+        let secret_id = sqlx::query_scalar::<_, Option<Uuid>>(
+            "DELETE FROM storage_accounts WHERE id = $1 RETURNING secret_id",
+        )
+        .bind(account_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        let Some(maybe_secret_id) = secret_id else {
+            return Ok(false);
+        };
+        if let Some(sid) = maybe_secret_id {
+            sqlx::query("DELETE FROM secret_vault WHERE id = $1")
+                .bind(sid)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Synchronizes media libraries against an evaluated `classify.*` preset without touching
+    /// libraries that already contain indexed media items.
+    pub async fn sync_libraries_from_classify_config(
+        pool: &PgPool,
+        effective_classify: &Value,
+        root_path: &str,
+        delivery_mode: LibraryDeliveryMode,
+        pending_cid: Option<&str>,
+        target_root_cid: Option<&str>,
+    ) -> Result<Vec<LibraryRecord>, DbError> {
+        let derived: Vec<DerivedLibrarySpec> = derive_libraries_from_classify_config(
+            effective_classify,
+            root_path,
+            delivery_mode,
+            pending_cid,
+            target_root_cid,
+        );
+
+        let target_paths: std::collections::HashSet<&str> =
+            derived.iter().map(|d| d.root_path.as_str()).collect();
+
+        let mut tx = pool.begin().await?;
+        let existing = sqlx::query_as::<_, LibraryRecord>(concat!(
+            "SELECT ",
+            library_cols!(),
+            " FROM libraries ORDER BY created_at ASC"
+        ))
+        .fetch_all(&mut *tx)
+        .await?;
+
+        // Remove empty legacy generic libraries (e.g. `/media/电影`) when upgrading to split presets.
+        for old in &existing {
+            if !target_paths.contains(old.root_path.as_str()) {
+                let item_count = sqlx::query_scalar::<_, i64>(
+                    "SELECT COUNT(*) FROM media_items WHERE library_id = $1",
+                )
+                .bind(old.id)
+                .fetch_one(&mut *tx)
+                .await?;
+                if item_count == 0 {
+                    sqlx::query("DELETE FROM libraries WHERE id = $1")
+                        .bind(old.id)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+            }
+        }
+
+        let remaining_paths: std::collections::HashSet<String> =
+            sqlx::query_scalar::<_, String>("SELECT root_path FROM libraries")
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .collect();
+
+        for spec in &derived {
+            if remaining_paths.contains(&spec.root_path) {
+                continue;
+            }
+            create_library_from_spec_tx(&mut tx, spec).await?;
+        }
+
+        tx.commit().await?;
+        Self::list_libraries(pool).await
+    }
+
+    /// Fetches a single storage account summary by `account_id`.
+    pub async fn get_storage_account(
+        pool: &PgPool,
+        account_id: Uuid,
+    ) -> Result<Option<StorageAccountSummary>, DbError> {
+        let row = sqlx::query_as::<_, StorageAccountSummary>(concat!(
+            "SELECT ",
+            storage_account_cols!(),
+            " FROM storage_accounts WHERE id = $1"
+        ))
+        .bind(account_id)
+        .fetch_optional(pool)
+        .await?;
+        Ok(row)
+    }
+
+    /// Updates mutable configuration fields of a `storage_accounts` row.
+    pub async fn update_storage_account(
+        pool: &PgPool,
+        account_id: Uuid,
+        display_name: Option<&str>,
+        account_role: Option<&str>,
+        enabled: Option<bool>,
+        max_concurrency: Option<i32>,
+        daily_traffic_limit_bytes: Option<i64>,
+    ) -> Result<Option<StorageAccountSummary>, DbError> {
+        let trimmed_name = display_name.map(str::trim).filter(|s| !s.is_empty());
+        let row = sqlx::query_as::<_, StorageAccountSummary>(concat!(
+            "UPDATE storage_accounts \
+             SET display_name = COALESCE($2, display_name), \
+                 account_role = COALESCE($3, account_role), \
+                 enabled = COALESCE($4, enabled), \
+                 max_concurrency = COALESCE($5, max_concurrency), \
+                 daily_traffic_limit_bytes = CASE \
+                     WHEN $6::BIGINT IS NULL THEN daily_traffic_limit_bytes \
+                     WHEN $6::BIGINT <= 0 THEN NULL \
+                     ELSE $6::BIGINT \
+                 END, \
+                 updated_at = now() \
+             WHERE id = $1 RETURNING ",
+            storage_account_cols!()
+        ))
+        .bind(account_id)
+        .bind(trimmed_name)
+        .bind(account_role)
+        .bind(enabled)
+        .bind(max_concurrency)
+        .bind(daily_traffic_limit_bytes)
+        .fetch_optional(pool)
+        .await?;
+        Ok(row)
+    }
+
+    /// Persists latest risk-control guard state and health score for a storage account.
+    pub async fn update_storage_account_health(
+        pool: &PgPool,
+        account_id: Uuid,
+        guard_state: &str,
+        guard_reason: Option<&str>,
+        health_score: f32,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            r"
+            UPDATE storage_accounts
+            SET guard_state = $2,
+                guard_opened_at = CASE
+                    WHEN $2 = 'open' THEN COALESCE(guard_opened_at, now())
+                    ELSE NULL
+                END,
+                guard_reason = $3,
+                health_score = $4,
+                updated_at = now()
+            WHERE id = $1
+            ",
+        )
+        .bind(account_id)
+        .bind(guard_state)
+        .bind(guard_reason)
+        .bind(health_score)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Updates directory/delivery bindings of an existing media library row.
+    pub async fn update_library(
+        pool: &PgPool,
+        library_id: Uuid,
+        params: UpdateLibraryParams,
+    ) -> Result<Option<LibraryRecord>, DbError> {
+        let Some(current) = Self::get_library(pool, library_id).await? else {
+            return Ok(None);
+        };
+
+        let next_root_path = params
+            .root_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&current.root_path)
+            .to_owned();
+        let next_delivery = params
+            .delivery_mode
+            .map_or_else(|| current.delivery_mode.clone(), |m| m.as_str().to_owned());
+        let next_cloud_action = if let Some(explicit) = params.cloud_action {
+            explicit
+        } else {
+            params.delivery_mode.map_or_else(
+                || current.cloud_action.clone(),
+                |m| default_cloud_action(m).to_owned(),
+            )
+        };
+        let next_pending_cid = match params.pending_cid {
+            Some(v) => v,
+            None => current.pending_cid.clone(),
+        };
+        let next_target_root_cid = match params.target_root_cid {
+            Some(v) => v,
+            None => current.target_root_cid.clone(),
+        };
+        let next_storage_account_id = match params.storage_account_id {
+            Some(v) => v,
+            None => current.storage_account_id,
+        };
+        let next_local_artifacts = params.local_artifacts.unwrap_or(current.local_artifacts);
+
+        let updated = sqlx::query_as::<_, LibraryRecord>(concat!(
+            "UPDATE libraries \
+             SET root_path = $2, \
+                 delivery_mode = $3, \
+                 cloud_action = $4, \
+                 pending_cid = $5, \
+                 target_root_cid = $6, \
+                 storage_account_id = $7, \
+                 local_artifacts = $8, \
+                 updated_at = now() \
+             WHERE id = $1 RETURNING ",
+            library_cols!()
+        ))
+        .bind(library_id)
+        .bind(next_root_path)
+        .bind(next_delivery)
+        .bind(next_cloud_action)
+        .bind(next_pending_cid)
+        .bind(next_target_root_cid)
+        .bind(next_storage_account_id)
+        .bind(next_local_artifacts)
+        .fetch_one(pool)
+        .await?;
+
+        Ok(Some(updated))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use meridian_core::MasterKey;
+
+    use super::*;
+
+    /// Writes and then removes one test account: `DATABASE_URL=… cargo test -- --ignored`.
+    #[tokio::test]
+    #[ignore = "needs DATABASE_URL"]
+    async fn scanning_in_again_replaces_credentials_sealed_with_a_lost_key() {
+        let url = std::env::var("DATABASE_URL").expect("DATABASE_URL");
+        let pool = PgPool::connect(&url).await.expect("connect");
+        let lost = SecretVault::new(MasterKey::generate().expect("key"));
+        let current = SecretVault::new(MasterKey::generate().expect("key"));
+        let uid = format!("test-{}", Uuid::now_v7());
+
+        let old = StorageAndLibraryRepo::create_storage_account_with_secret(
+            &pool,
+            &lost,
+            "p115_cookie",
+            "UID=old",
+            NewStorageAccountParams {
+                id: None,
+                driver_type: "p115",
+                display_name: "rebind test",
+                account_role: "playback_pool",
+                p115_uid: Some(&uid),
+                p115_ssoent: Some("H3"),
+                secret_id: None,
+                max_concurrency: 4,
+            },
+        )
+        .await
+        .expect("create");
+        sqlx::query("UPDATE storage_accounts SET guard_state = 'open', guard_reason = 'expired' WHERE id = $1")
+            .bind(old.id)
+            .execute(&pool)
+            .await
+            .expect("trip guard");
+        let before = SecretRepo::count_undecryptable(&pool, &current)
+            .await
+            .expect("count");
+
+        let found = StorageAndLibraryRepo::find_p115_account(&pool, &uid, "H3")
+            .await
+            .expect("find")
+            .expect("account");
+        assert_eq!(found.id, old.id);
+        assert!(
+            StorageAndLibraryRepo::find_p115_account(&pool, &uid, "OPENAPI")
+                .await
+                .expect("find")
+                .is_none()
+        );
+
+        let updated = StorageAndLibraryRepo::replace_storage_account_secret(
+            &pool,
+            &current,
+            old.id,
+            "p115_cookie",
+            "UID=new",
+        )
+        .await
+        .expect("replace");
+        assert_eq!(updated.id, old.id);
+        assert_eq!(updated.guard_state, "closed");
+        assert_ne!(updated.secret_id, old.secret_id);
+
+        let new_secret = updated.secret_id.expect("secret");
+        let (_, plain) = SecretRepo::get_decrypted_with_purpose(&pool, &current, new_secret)
+            .await
+            .expect("decrypt");
+        assert_eq!(plain.into_utf8_string().expect("utf8"), "UID=new");
+        let old_kept: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM secret_vault WHERE id = $1)")
+                .bind(old.secret_id)
+                .fetch_one(&pool)
+                .await
+                .expect("exists");
+        assert!(!old_kept);
+        let after = SecretRepo::count_undecryptable(&pool, &current)
+            .await
+            .expect("count");
+        assert_eq!(after, (before.0, before.1 - 1));
+
+        assert!(
+            StorageAndLibraryRepo::delete_storage_account(&pool, old.id)
+                .await
+                .expect("cleanup")
+        );
+    }
+}

@@ -1,0 +1,11 @@
+// Cloudflare Workers Builds: publishes the static user docs in wiki/ (no Worker script).
+// The Worker name in the dashboard must match "name".
+{
+  "name": "meridian-wiki",
+  "compatibility_date": "2026-12-05",
+  "assets": {
+    "directory": "./wiki"
+  },
+  // Required by `wrangler preview`, which Workers Builds runs for pull request branches.
+  "previews": {}
+}

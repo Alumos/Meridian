@@ -1,0 +1,106 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/meridian-core",
+  "crates/meridian-db",
+  "crates/meridian-workflow",
+  "crates/meridian-storage",
+  "crates/meridian-media",
+  "crates/meridian-plugin-sdk",
+  "crates/meridian-plugin-host",
+  "crates/meridian-server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+authors = ["Meridian Contributors"]
+license = "AGPL-3.0-only"
+repository = "https://github.com/Alumos/Meridian"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[workspace.dependencies]
+rustix = { version = "1.1", features = ["fs", "process"] }
+meridian-core = { path = "crates/meridian-core" }
+meridian-db = { path = "crates/meridian-db" }
+meridian-workflow = { path = "crates/meridian-workflow" }
+meridian-storage = { path = "crates/meridian-storage" }
+meridian-media = { path = "crates/meridian-media" }
+meridian-plugin-sdk = { path = "crates/meridian-plugin-sdk" }
+meridian-plugin-host = { path = "crates/meridian-plugin-host" }
+
+p115-core = "0.1.0"
+p115-cipher = "0.1.0"
+p115-client = "0.1.0"
+p115-fs = "0.1.0"
+p115-302 = "0.1.0"
+
+axum = "0.8.9"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "time", "json", "macros", "migrate"] }
+wasmtime = { version = "51.0.2", default-features = false, features = ["std", "runtime", "cranelift", "component-model", "async"] }
+wasmtime-wasi = { version = "51.0.2", default-features = false, features = ["p2"] }
+moka = { version = "0.12.16", features = ["future", "sync"] }
+redis = { version = "1.8", features = ["tokio-comp", "connection-manager"] }
+tokio = { version = "1.54", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.7", features = ["trace", "cors", "request-id", "limit"] }
+rust-embed = "8.14"
+minijinja = { version = "3.1", features = ["serde"] }
+argon2 = "0.6"
+aes-gcm = "0.11"
+ed25519-dalek = "3.0"
+uuid = { version = "1.29", features = ["v4", "v7", "serde"] }
+time = { version = "0.3", features = ["serde", "serde-well-known", "formatting", "parsing"] }
+jiff = { version = "1.1", features = ["tzdb-bundle-platform"] }
+arc-swap = "1.9"
+tokio-util = { version = "0.7", default-features = false, features = ["io"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "stream", "socks"] }
+url = "2.5"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+async-trait = "0.1"
+bytes = "1.12"
+base64 = "0.22"
+encoding_rs = "0.8"
+cookie = "0.18"
+getrandom = "0.4"
+hex = "0.4"
+sha2 = "0.10"
+zeroize = { version = "1.9", features = ["derive"] }
+regex = "1.11"
+fancy-regex = "0.14"
+unicode-normalization = "0.1"
+quick-xml = "0.42"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+pinyin = "0.10"
+wiremock = "0.6"
+
+# Keep dev/test builds small: dependencies without debug info, our own crates with line
+# tables only (backtraces still show file:line). Full debug info grew target/ to ~80 GB.
+# `strip = "none"`: with `debug = false` Cargo would strip, and stripped proc-macro dylibs
+# fail to load on macOS ("mis-aligned LINKEDIT string pool").
+[profile.dev]
+debug = "line-tables-only"
+strip = "none"
+
+[profile.dev.package."*"]
+debug = false
+strip = "none"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

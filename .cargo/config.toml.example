@@ -1,0 +1,7 @@
+# 将此文件复制为 .cargo/config.toml，即可与同级目录 ../p115-rs 本地无缝联调
+[patch.crates-io]
+p115-core = { path = "../p115-rs/crates/p115-core" }
+p115-cipher = { path = "../p115-rs/crates/p115-cipher" }
+p115-client = { path = "../p115-rs/crates/p115-client" }
+p115-fs = { path = "../p115-rs/crates/p115-fs" }
+p115-302 = { path = "../p115-rs/crates/p115-302" }

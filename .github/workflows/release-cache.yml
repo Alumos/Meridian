@@ -1,0 +1,74 @@
+name: Warm Release Cache
+
+# Tag builds can only restore caches saved by the tag itself or by main, so release
+# dependencies are compiled on main whenever they change and docker-publish restores
+# them. The weekly run only restores the cache, keeping it from the 7-day eviction.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/*/Cargo.toml"
+      - "rust-toolchain.toml"
+      - ".cargo/config.toml.example"
+      - ".github/workflows/release-cache.yml"
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: release-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: Warm (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+            arch: amd64
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - name: Checkout Meridian
+        uses: actions/checkout@v4
+        with:
+          path: meridian
+
+      - name: Checkout sibling p115-rs SDK
+        uses: actions/checkout@v4
+        with:
+          repository: Alumos/p115-rs
+          path: p115-rs
+
+      # Must match docker-publish.yml so the cache key is identical.
+      - name: Prepare minimal Rust toolchain (skip unused IDE components)
+        run: rm -f meridian/rust-toolchain.toml
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.97"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: meridian
+          prefix-key: release-${{ matrix.arch }}
+          shared-key: server
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Compile release dependencies
+        if: github.event_name != 'schedule'
+        working-directory: meridian
+        run: |
+          cp .cargo/config.toml.example .cargo/config.toml
+          cargo build --release -p meridian-server

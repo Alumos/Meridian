@@ -1,0 +1,63 @@
+[package]
+name = "meridian-server"
+description = "Meridian single-port (:8080) Axum HTTP/SSE/MCP/Emby/302/WebDAV server entrypoint"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "meridian-server"
+path = "src/main.rs"
+
+[dependencies]
+arc-swap.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+bytes.workspace = true
+cookie.workspace = true
+futures-util = "0.3"
+percent-encoding = "2"
+reqwest.workspace = true
+hex.workspace = true
+sha2.workspace = true
+flate2 = "1"
+image.workspace = true
+tar = "0.4"
+jiff.workspace = true
+meridian-core.workspace = true
+meridian-db.workspace = true
+meridian-media.workspace = true
+meridian-plugin-host.workspace = true
+meridian-plugin-sdk.workspace = true
+meridian-storage.workspace = true
+meridian-workflow.workspace = true
+moka.workspace = true
+p115-cipher.workspace = true
+p115-client.workspace = true
+p115-core.workspace = true
+redis.workspace = true
+rust-embed.workspace = true
+rustix.workspace = true
+semver = "1"
+serde.workspace = true
+serde_json.workspace = true
+serde_urlencoded = "0.7"
+time.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

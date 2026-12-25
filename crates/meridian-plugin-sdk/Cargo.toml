@@ -1,0 +1,19 @@
+[package]
+name = "meridian-plugin-sdk"
+description = "Official WIT contracts, SDUI schema types, plugin.toml manifest, and Ed25519 signature models"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+ed25519-dalek.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

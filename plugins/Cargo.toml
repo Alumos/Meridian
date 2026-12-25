@@ -1,0 +1,28 @@
+# Official Meridian plugins, built as WASM components (wasm32-wasip2).
+# Not part of the server workspace: `mise run plugins` builds them and copies
+# the .wasm files into crates/meridian-plugin-host/official/.
+[workspace]
+resolver = "3"
+members = ["notify", "torznab", "qbittorrent", "media-refresh", "danmaku", "re0", "sandbox-probe"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+wit-bindgen = "0.64"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.dev]
+debug = false
+strip = "none"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

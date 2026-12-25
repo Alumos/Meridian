@@ -1,0 +1,31 @@
+//! HTTP route modules for `meridian-server`.
+
+pub mod acquisitions;
+pub mod assistant;
+pub mod auth;
+pub mod config_backup;
+pub mod danmaku_compat;
+pub mod discover;
+pub mod emby;
+pub mod files;
+pub mod frontend;
+pub mod library_preview;
+pub mod media;
+pub mod network;
+pub mod outbox;
+pub mod p115_auth_shared;
+pub mod playback;
+pub mod plugin_market;
+pub mod plugins;
+pub mod pool;
+pub mod presets;
+pub mod quality;
+pub mod records;
+pub mod recycle;
+pub mod shares;
+pub mod storage;
+pub mod system;
+pub mod transcode;
+pub mod users;
+pub mod wizard;
+pub mod workflows;

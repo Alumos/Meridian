@@ -1,0 +1,710 @@
+@import "tailwindcss";
+
+/* Tailwind v4 defaults borders to currentColor, which turns `divide-y` rows into bright lines. */
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--mrd-border-subtle);
+  }
+}
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --mrd-bg-canvas: #f5f5f7;
+  --mrd-bg-elevated: rgba(255, 255, 255, 0.94);
+  --mrd-bg-popover: #ffffff;
+  --mrd-bg-surface: rgba(255, 255, 255, 0.86);
+  --mrd-bg-glass: rgba(255, 255, 255, 0.84);
+  --mrd-bg-subtle: rgba(15, 23, 42, 0.045);
+  --mrd-border-subtle: rgba(15, 23, 42, 0.08);
+  --mrd-border-strong: rgba(15, 23, 42, 0.16);
+  --mrd-border-glass-highlight: rgba(255, 255, 255, 0.85);
+  --mrd-text-primary: #1d1d1f;
+  --mrd-text-secondary: #5e5e63;
+  --mrd-text-tertiary: #86868b;
+  --mrd-accent: #0071e3;
+  --mrd-accent-hover: #0066cc;
+  --mrd-accent-soft: rgba(0, 113, 227, 0.12);
+  --mrd-success: #248a3d;
+  --mrd-success-soft: rgba(52, 199, 89, 0.14);
+  --mrd-warning: #b25000;
+  --mrd-warning-soft: rgba(255, 159, 10, 0.15);
+  --mrd-danger: #d70015;
+  --mrd-danger-soft: rgba(255, 59, 48, 0.12);
+  --mrd-glow-1: rgba(0, 113, 227, 0.16);
+  --mrd-glow-2: rgba(94, 92, 230, 0.12);
+  --mrd-shadow-card: 0 22px 54px -24px rgba(15, 23, 42, 0.18), 0 1px 0 0 rgba(255, 255, 255, 0.8) inset;
+  --mrd-shadow-popover: 0 22px 52px -12px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --mrd-radius-card: 22px;
+  --mrd-radius-panel: 16px;
+}
+
+:root[data-theme="deep-space"] {
+  color-scheme: dark;
+  --mrd-bg-canvas: #0b0d13;
+  --mrd-bg-elevated: rgba(28, 33, 46, 0.92);
+  --mrd-bg-popover: #181e2c;
+  --mrd-bg-surface: rgba(22, 27, 38, 0.82);
+  --mrd-bg-glass: rgba(22, 27, 38, 0.82);
+  --mrd-bg-subtle: rgba(255, 255, 255, 0.055);
+  --mrd-border-subtle: rgba(255, 255, 255, 0.1);
+  --mrd-border-strong: rgba(255, 255, 255, 0.2);
+  --mrd-border-glass-highlight: rgba(255, 255, 255, 0.14);
+  --mrd-text-primary: #f5f5f7;
+  --mrd-text-secondary: #a1a1aa;
+  --mrd-text-tertiary: #71717a;
+  --mrd-accent: #2997ff;
+  --mrd-accent-hover: #40a5ff;
+  --mrd-accent-soft: rgba(41, 151, 255, 0.16);
+  --mrd-success: #30d158;
+  --mrd-success-soft: rgba(48, 209, 88, 0.15);
+  --mrd-warning: #ff9f0a;
+  --mrd-warning-soft: rgba(255, 159, 10, 0.16);
+  --mrd-danger: #ff453a;
+  --mrd-danger-soft: rgba(255, 69, 58, 0.16);
+  --mrd-glow-1: rgba(41, 151, 255, 0.18);
+  --mrd-glow-2: rgba(118, 92, 255, 0.14);
+  --mrd-shadow-card: 0 28px 70px -26px rgba(0, 0, 0, 0.7), 0 1px 0 0 rgba(255, 255, 255, 0.08) inset;
+  --mrd-shadow-popover: 0 24px 60px -12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.14);
+  --mrd-radius-card: 22px;
+  --mrd-radius-panel: 16px;
+}
+
+:root[data-theme="oled-black"] {
+  color-scheme: dark;
+  --mrd-bg-canvas: #000000;
+  --mrd-bg-elevated: rgba(18, 18, 20, 0.96);
+  --mrd-bg-popover: #141418;
+  --mrd-bg-surface: rgba(14, 14, 16, 0.9);
+  --mrd-bg-glass: rgba(18, 18, 22, 0.88);
+  --mrd-bg-subtle: rgba(255, 255, 255, 0.06);
+  --mrd-border-subtle: rgba(255, 255, 255, 0.12);
+  --mrd-border-strong: rgba(255, 255, 255, 0.24);
+  --mrd-border-glass-highlight: rgba(255, 255, 255, 0.12);
+  --mrd-text-primary: #f5f5f7;
+  --mrd-text-secondary: #98989d;
+  --mrd-text-tertiary: #636366;
+  --mrd-accent: #0a84ff;
+  --mrd-accent-hover: #3097ff;
+  --mrd-accent-soft: rgba(10, 132, 255, 0.18);
+  --mrd-success: #32d74b;
+  --mrd-success-soft: rgba(50, 215, 75, 0.16);
+  --mrd-warning: #ffd60a;
+  --mrd-warning-soft: rgba(255, 214, 10, 0.15);
+  --mrd-danger: #ff453a;
+  --mrd-danger-soft: rgba(255, 69, 58, 0.16);
+  --mrd-glow-1: rgba(10, 132, 255, 0.14);
+  --mrd-glow-2: rgba(94, 92, 230, 0.1);
+  --mrd-shadow-card: 0 28px 70px -26px rgba(0, 0, 0, 0.9), 0 1px 0 0 rgba(255, 255, 255, 0.08) inset;
+  --mrd-shadow-popover: 0 24px 60px -12px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.18);
+  --mrd-radius-card: 22px;
+  --mrd-radius-panel: 16px;
+}
+
+:root[data-glass="reduced"] {
+  --mrd-bg-glass: var(--mrd-bg-elevated);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --mrd-bg-glass: var(--mrd-bg-elevated);
+  }
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--mrd-bg-canvas);
+  color: var(--mrd-text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+.mrd-ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(64rem 42rem at 14% -6%, var(--mrd-glow-1), transparent 62%),
+    radial-gradient(52rem 38rem at 92% 10%, var(--mrd-glow-2), transparent 58%);
+}
+
+.mrd-glass {
+  background-color: var(--mrd-bg-glass);
+  border: 1px solid var(--mrd-border-subtle);
+  box-shadow: var(--mrd-shadow-card);
+  -webkit-backdrop-filter: saturate(180%) blur(24px);
+  backdrop-filter: saturate(180%) blur(24px);
+}
+
+:root[data-glass="reduced"] .mrd-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.mrd-surface {
+  background-color: var(--mrd-bg-surface);
+  border: 1px solid var(--mrd-border-subtle);
+  box-shadow: var(--mrd-shadow-card);
+}
+
+/* In the components layer, so a utility class on one field can still adjust it. */
+@layer components {
+  .mrd-input {
+    width: 100%;
+    min-height: 36px;
+    border-radius: 12px;
+    border: 1px solid var(--mrd-border-subtle);
+    background-color: var(--mrd-bg-subtle);
+    color: var(--mrd-text-primary);
+    padding: 0.5rem 0.8rem;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  }
+
+  .mrd-input.mrd-input-sm {
+    min-height: 32px;
+    border-radius: 10px;
+    padding: 0.35rem 0.7rem;
+    font-size: 0.75rem;
+  }
+
+  .mrd-input::placeholder {
+    color: var(--mrd-text-tertiary);
+  }
+
+  .mrd-input:focus {
+    outline: none;
+    border-color: var(--mrd-accent);
+    background-color: var(--mrd-bg-elevated);
+    box-shadow: 0 0 0 3px var(--mrd-accent-soft);
+  }
+}
+
+/* A task with no measurable progress yet: a full bar that breathes. */
+.mrd-idle-bar {
+  animation: mrd-idle-bar 1.6s ease-in-out infinite alternate;
+}
+
+/* Live chart: one reading wide, so the line moves on without a jump. */
+.mrd-chart-slide {
+  animation: mrd-chart-slide linear backwards;
+}
+
+@keyframes mrd-chart-slide {
+  from { transform: translateX(calc(100% / 59)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mrd-chart-slide { animation: none; }
+}
+
+@keyframes mrd-idle-bar {
+  from { opacity: 0.15; }
+  to { opacity: 0.4; }
+}
+
+@layer base {
+  input[type="checkbox"] {
+    appearance: none;
+    flex-shrink: 0;
+    width: 1rem;
+    height: 1rem;
+    border: 1.5px solid var(--mrd-text-tertiary);
+    border-radius: 5px;
+    vertical-align: -0.2rem;
+    cursor: pointer;
+    transition: background-color 140ms ease, border-color 140ms ease;
+  }
+
+  input[type="checkbox"]:checked {
+    border-color: var(--mrd-accent);
+    background: var(--mrd-accent)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.6 8.4 2.9 2.9 5.9-6.4'/%3E%3C/svg%3E")
+      center / 100% no-repeat;
+  }
+
+  input[type="checkbox"]:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+}
+
+/* iOS zooms the page into any focused field set below 16px. */
+@media (pointer: coarse) {
+  :is(input, textarea).mrd-input {
+    font-size: 16px;
+  }
+}
+
+/* Menus, selects and tooltips: grow out of their trigger. */
+.mrd-popup {
+  border: 1px solid var(--mrd-border-strong);
+  border-radius: 16px;
+  outline: none;
+  background-color: var(--mrd-bg-popover);
+  color: var(--mrd-text-primary);
+  box-shadow: var(--mrd-shadow-popover);
+  transform-origin: var(--transform-origin);
+  transition: opacity 140ms ease, scale 220ms var(--mrd-ease-out);
+}
+
+.mrd-popup:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  scale: 0.95;
+}
+
+/* Toasts: newest in front, older ones peek out behind and fan out on hover. */
+.mrd-toasts {
+  position: fixed;
+  right: 1rem;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 160;
+  width: min(22rem, calc(100vw - 2rem));
+}
+
+.mrd-toast {
+  --gap: 0.6rem;
+  --peek: 0.6rem;
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: var(--toast-frontmost-height, var(--toast-height));
+  z-index: calc(1000 - var(--toast-index));
+  overflow: hidden;
+  border: 1px solid var(--mrd-border-strong);
+  border-radius: 16px;
+  background-color: var(--mrd-bg-popover);
+  color: var(--mrd-text-primary);
+  box-shadow: var(--mrd-shadow-popover);
+  transform-origin: bottom center;
+  transform: translate(var(--toast-swipe-movement-x), calc(var(--toast-swipe-movement-y) - var(--toast-index) * var(--peek)))
+    scale(calc(1 - var(--toast-index) * 0.05));
+  transition: transform 420ms var(--mrd-ease-out), opacity 220ms ease, height 180ms ease;
+}
+
+.mrd-toast-content {
+  transition: opacity 200ms ease;
+}
+
+.mrd-toast-content[data-behind]:not([data-expanded]) {
+  opacity: 0;
+}
+
+.mrd-toast[data-expanded] {
+  height: var(--toast-height);
+  transform: translate(
+    var(--toast-swipe-movement-x),
+    calc(var(--toast-swipe-movement-y) - var(--toast-offset-y) - var(--toast-index) * var(--gap))
+  );
+}
+
+/* Bridges the gaps, so moving between fanned-out toasts does not collapse them. */
+.mrd-toast::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: calc(var(--gap) + 2px);
+}
+
+.mrd-toast[data-limited] {
+  opacity: 0;
+}
+
+.mrd-toast[data-starting-style] {
+  opacity: 0;
+  transform: translateY(120%);
+}
+
+.mrd-toast[data-ending-style] {
+  opacity: 0;
+  transform: translateX(110%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mrd-popup,
+  .mrd-toast {
+    transition: none;
+  }
+}
+
+/* Workflow canvas (@xyflow/react base.css) themed with Meridian tokens. */
+.mrd-flow .react-flow__background-pattern.dots {
+  fill: var(--mrd-border-strong);
+}
+
+.mrd-flow .react-flow__edge-path,
+.mrd-flow .react-flow__connection-path {
+  stroke: var(--mrd-border-strong);
+  stroke-width: 1.5;
+}
+
+.mrd-flow .react-flow__edge.selected .react-flow__edge-path,
+.mrd-flow .react-flow__edge:hover .react-flow__edge-path {
+  stroke: var(--mrd-accent);
+}
+
+.mrd-flow .react-flow__edge-text {
+  fill: var(--mrd-text-secondary);
+  font-size: 11px;
+}
+
+.mrd-flow .react-flow__edge-textbg {
+  fill: var(--mrd-bg-popover);
+}
+
+.mrd-flow .react-flow__controls {
+  overflow: hidden;
+  border: 1px solid var(--mrd-border-subtle);
+  border-radius: 12px;
+  box-shadow: var(--mrd-shadow-card);
+}
+
+.mrd-flow .react-flow__controls-button {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-bottom: 1px solid var(--mrd-border-subtle);
+  background: var(--mrd-bg-popover);
+  color: var(--mrd-text-secondary);
+}
+
+.mrd-flow .react-flow__controls-button:last-child {
+  border-bottom: none;
+}
+
+.mrd-flow .react-flow__controls-button svg {
+  max-width: 11px;
+  max-height: 11px;
+  fill: currentColor;
+}
+
+.mrd-flow .react-flow__attribution {
+  background: transparent;
+  color: var(--mrd-text-tertiary);
+}
+
+.mrd-flow .react-flow__attribution a {
+  color: inherit;
+}
+
+.mrd-brand-light {
+  display: none;
+}
+
+:root[data-theme="light"] .mrd-brand-light {
+  display: block;
+}
+
+:root[data-theme="light"] .mrd-brand-dark {
+  display: none;
+}
+
+/* Cinema subtitles: outlined white text on no box, like dedicated players. */
+video::cue {
+  background: transparent;
+  color: #fff;
+  font-family: inherit;
+  font-size: clamp(16px, 2.6vw, 34px);
+  line-height: 1.35;
+  text-shadow:
+    0 0 2px #000,
+    0 0 2px #000,
+    1px 1px 3px rgba(0, 0, 0, 0.9),
+    -1px -1px 3px rgba(0, 0, 0, 0.9);
+}
+
+video::cue(i) {
+  font-style: italic;
+}
+
+video::cue(b) {
+  font-weight: 700;
+}
+
+/* Cinema player: ArtPlayer plus our title bar, which comes and goes with its controls. */
+.mrd-player .art-video-player {
+  --art-padding: 14px;
+  --art-border-radius: 10px;
+  --art-control-icon-size: 32px;
+  font-family: inherit;
+}
+
+/* Upright phones have room for what their own buttons do not cover. */
+@media (max-width: 480px) {
+  .mrd-player .art-video-player.art-mobile {
+    --art-control-height: 36px;
+  }
+
+  .mrd-player .art-controls :is(.art-control-volume, .art-control-pip).art-control {
+    display: none;
+  }
+}
+
+.mrd-player-chrome {
+  position: absolute;
+  inset: 0;
+  /* Under the control bar, whose panels open over the prompts. */
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.mrd-player-chrome > * {
+  pointer-events: auto;
+}
+
+.mrd-player-chrome button {
+  cursor: pointer;
+}
+
+/* ArtPlayer fills every icon inside it. */
+.art-video-player .mrd-player-chrome svg {
+  fill: none;
+}
+
+.mrd-player-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  padding: max(14px, env(safe-area-inset-top)) 16px 36px;
+  background: linear-gradient(rgb(0 0 0 / 0.75), transparent);
+  transition: opacity 0.2s ease;
+}
+
+.art-video-player:not(.art-control-show, .art-hover) .mrd-player-bar:not([data-pinned]) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mrd-player-bar > button {
+  flex-shrink: 0;
+  padding: 8px;
+  border-radius: 10px;
+  color: rgb(255 255 255 / 0.85);
+}
+
+.mrd-player-bar > button:hover {
+  background: rgb(255 255 255 / 0.15);
+}
+
+.mrd-player-prompt {
+  position: absolute;
+  right: 20px;
+  bottom: 84px;
+}
+
+.mrd-player-prompt > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border: 1px solid rgb(255 255 255 / 0.2);
+  border-radius: 12px;
+  background: rgb(0 0 0 / 0.65);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.mrd-player-prompt > button:hover {
+  background: rgb(0 0 0 / 0.85);
+}
+
+/* The big play button, when there is nothing to play. */
+.mrd-player[data-empty] .art-video-player .art-mask {
+  display: none;
+}
+
+/* Below the title bar. */
+.mrd-player .art-video-player .art-notice {
+  top: 64px;
+}
+
+/* Names of audio tracks can be long. */
+.mrd-player .art-setting-item-right {
+  min-width: 0;
+}
+
+.mrd-player .art-setting-item-left-text,
+.mrd-player .art-setting-item-right-tooltip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mrd-player .art-setting-item-left-text {
+  max-width: 270px;
+}
+
+.mrd-player .mrd-control-muted {
+  opacity: 0.55;
+}
+
+.mrd-player .art-control-subtitle .art-selector-list {
+  min-width: 140px;
+  max-width: min(320px, 75vw);
+}
+
+.mrd-player .art-control-subtitle .art-selector-item {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Subtitles make way for the controls. */
+.art-video::-webkit-media-text-track-container {
+  transition: transform 0.2s ease;
+}
+
+.art-control-show .art-video::-webkit-media-text-track-container,
+.art-hover .art-video::-webkit-media-text-track-container {
+  transform: translateY(-56px);
+}
+
+.mrd-player[data-danmaku="disabled"] .artplayer-plugin-danmuku {
+  display: none;
+}
+
+.mrd-player[data-danmaku="unmatched"] .artplayer-plugin-danmuku {
+  opacity: 0.45;
+}
+
+/* Theme plugins select values, not executable stylesheets. */
+:root[data-plugin-theme="active"] {
+  background-color: var(--mrd-bg-canvas);
+}
+:root[data-plugin-theme="active"] body {
+  background-color: transparent;
+}
+.mrd-theme-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.mrd-theme-wallpaper img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.04);
+}
+.mrd-theme-wallpaper > div {
+  position: absolute;
+  inset: 0;
+}
+:root[data-plugin-theme="active"] .mrd-ambient-bg { opacity: 0.55; }
+:root[data-plugin-theme="active"] .mrd-surface { border-radius: var(--mrd-radius-card); }
+:root[data-plugin-theme="active"]:not([data-glass="reduced"]) .mrd-glass {
+  -webkit-backdrop-filter: saturate(var(--mrd-glass-saturate, 180%)) blur(var(--mrd-glass-blur, 24px));
+  backdrop-filter: saturate(var(--mrd-glass-saturate, 180%)) blur(var(--mrd-glass-blur, 24px));
+}
+:root[data-plugin-theme="active"]:not([data-glass="reduced"]) .mrd-surface {
+  -webkit-backdrop-filter: saturate(var(--mrd-glass-saturate, 180%)) blur(var(--mrd-surface-blur, 18px));
+  backdrop-filter: saturate(var(--mrd-glass-saturate, 180%)) blur(var(--mrd-surface-blur, 18px));
+}
+:root[data-plugin-theme-style="anime"] :is(button, a)[style*="background-color: var(--mrd-accent)"] {
+  background-image: var(--mrd-btn-gradient, none);
+  box-shadow: var(--mrd-btn-shadow, 0 1px 0 #fff5 inset);
+  border-radius: var(--mrd-btn-radius, 14px);
+}
+:root[data-plugin-theme-style="anime"] :is(.mrd-glass, .mrd-surface) button:not(:disabled):hover {
+  border-color: var(--mrd-btn-border, var(--mrd-border-strong));
+  filter: brightness(1.08);
+}
+:root[data-plugin-theme="active"][data-glass="reduced"] :is(.mrd-glass, .mrd-surface) {
+  background-color: var(--mrd-bg-popover);
+}
+:root[data-plugin-theme="active"][data-glass="reduced"] .mrd-theme-wallpaper { display: none; }
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-plugin-theme="active"] .mrd-theme-wallpaper { display: none; }
+  :root[data-plugin-theme="active"] :is(.mrd-surface, .mrd-glass) {
+    background-color: var(--mrd-bg-popover);
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+/* Motion. Presses squash quickly and spring back; pages cross-fade while their content rises. */
+:root {
+  --mrd-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --mrd-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mrd-segmented {
+  scrollbar-width: none;
+}
+
+.mrd-nav-pill {
+  view-transition-name: mrd-nav-pill;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 220ms;
+}
+
+::view-transition-group(mrd-poster) {
+  z-index: 1;
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.25, 1, 0.35, 1);
+}
+
+::view-transition-group(mrd-nav-pill) {
+  animation-duration: 380ms;
+  animation-timing-function: cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(button, a[class*="rounded"]) {
+    transition-property: color, background-color, border-color, opacity, box-shadow, filter, rotate, translate, scale;
+    transition-duration: 180ms, 180ms, 180ms, 180ms, 180ms, 180ms, 380ms, 380ms, 380ms;
+    transition-timing-function: ease, ease, ease, ease, ease, ease, var(--mrd-ease-spring), var(--mrd-ease-spring), var(--mrd-ease-spring);
+  }
+  :is(button, a[class*="rounded"]):active:not(:disabled, [data-segment], [role="switch"]) {
+    scale: 0.95;
+    transition-duration: 90ms;
+  }
+  /* A wide control moves much further at the same ratio. */
+  :is(button, a[class*="rounded"]):is(.w-full, .flex-1):active:not(:disabled, [data-segment], [role="switch"]) {
+    scale: 0.985;
+  }
+  :is(button, a)[style*="background-color: var(--mrd-accent)"]:hover:not(:disabled) {
+    translate: 0 -1px;
+    filter: brightness(1.07);
+  }
+
+  [role="switch"] > span {
+    transition: transform 380ms var(--mrd-ease-spring), translate 380ms var(--mrd-ease-spring), scale 200ms ease;
+  }
+  [role="switch"]:active:not(:disabled, [data-disabled]) > span {
+    scale: 1.14 0.94;
+  }
+
+  /* Moves without fading: an opacity below 1 would switch off backdrop blur inside. */
+  .mrd-rise {
+    animation: mrd-rise 420ms var(--mrd-ease-out);
+  }
+}
+
+@keyframes mrd-rise {
+  from {
+    translate: 0 12px;
+  }
+}

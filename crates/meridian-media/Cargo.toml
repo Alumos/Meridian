@@ -1,0 +1,50 @@
+[package]
+name = "meridian-media"
+description = "Media title parsing, MiniJinja naming engine, scraping, washing scoring, subscriptions, and Emby mapping"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+arc-swap.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+flate2 = "1"
+encoding_rs.workspace = true
+fancy-regex.workspace = true
+hex.workspace = true
+image.workspace = true
+meridian-core.workspace = true
+meridian-db.workspace = true
+meridian-storage.workspace = true
+minijinja.workspace = true
+moka.workspace = true
+p115-client.workspace = true
+p115-core.workspace = true
+p115-fs.workspace = true
+pinyin.workspace = true
+quick-xml.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+uuid.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+sqlx.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,24 @@
+[package]
+name = "meridian-db"
+description = "SQLx PostgreSQL 18 connection pool, migrations, typed repositories, and Outbox queue for Meridian"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+meridian-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+uuid.workspace = true
+
+tokio.workspace = true
+
+[lints]
+workspace = true

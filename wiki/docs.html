@@ -764,11 +764,11 @@
   <p class="lead">入口：侧边栏 <span class="ui">发现与订阅</span>。浏览热门片单，对照库内是否已有，一键追踪剧集缺失的集数，家庭成员也可以在这里求片。需要先配置 TMDb。</p>
   <figure class="shot"><a href="assets/shots/discover.jpg" target="_blank" rel="noopener"><img src="assets/shots/discover.jpg" alt="发现与订阅" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
   <h2 id="discover-browse">片单与搜索</h2>
-  <p>内置 <span class="ui">本周综合热门</span>、<span class="ui">热门电影</span>、<span class="ui">热门剧集</span>、<span class="ui">高分口碑电影</span>、<span class="ui">热门动画</span> 等片单，也可以搜索任意电影、剧集或动画。每张海报都会标出是否已入库，片单底部可以翻页。</p>
+  <p>片单分两行选择：上面一行选来源，下面一行选具体片单。<span class="ui">热门榜单</span> 里有 <span class="ui">本周综合热门</span>、<span class="ui">热门电影</span>、<span class="ui">热门剧集</span>、<span class="ui">高分口碑电影</span>、<span class="ui">热门动画</span>；<span class="ui">Bangumi</span> 里有 <a href="#discover-bangumi">排行</a>，安装 Bangumi 新番日历插件后，还有本周新番和周一到周日；其他榜单插件各占一个来源。也可以搜索任意电影、剧集或动画。每张海报都会标出是否已入库，片单底部可以翻页。</p>
   <h3 id="discover-filter">条件筛选</h3>
   <p>选 <span class="ui">条件筛选</span> 后，可以按类型（电影、剧集、动画）、题材、地区、年份组合筛选，再按热度、评分或最新排序。按评分排序时会排除评分人数太少的条目；按最新排序只列已经上映或开播的作品。</p>
   <h3 id="discover-bangumi">Bangumi 排行</h3>
-  <p><span class="ui">Bangumi 排行</span> 按 Bangumi 全站排名列出动画，可以限定播出年份。海报左上角是排名和 Bangumi 评分。</p>
+  <p><span class="ui">Bangumi</span> 里的 <span class="ui">排行</span> 按 Bangumi 全站排名列出动画，可以限定播出年份。海报左上角是排名和 Bangumi 评分。</p>
   <ul>
     <li>每个条目会按名称和年份自动对应到 TMDb，对上的可以照常追踪和求片。</li>
     <li>对不上的显示 <span class="ui">未匹配 TMDb</span>，只能 <span class="ui">在 Bangumi 查看</span>。分季单独立项的续作（如“第三季 Part.2”）常见这种情况。</li>
@@ -783,7 +783,13 @@
     <li>订阅和求片列表每页 20 条，标签上的数字是全部订阅数和待审批的求片数。</li>
   </ul>
   <h2 id="discover-resources">按片搜资源</h2>
-  <p>管理员把鼠标移到海报上，点放大镜图标 <span class="ui">搜资源</span>（触屏设备上直接显示），Meridian 会同时问遍所有打开的搜索插件（<a href="#plugins-torznab">Torznab 搜索</a>、<a href="#plugins-re0">RE0</a>），结果按插件分组列出。片名或年份对不上的资源颜色较淡，排在后面。</p>
+  <p>管理员把鼠标移到海报上，点放大镜图标 <span class="ui">搜资源</span>（触屏设备上直接显示），Meridian 会同时问遍所有打开的搜索插件（<a href="#plugins-torznab">Torznab 搜索</a>、<a href="#plugins-re0">RE0</a>、<a href="#plugins-anime-bt">动漫资源站</a>）。每个插件是一个渠道，先搜到的可以先看，不用等其他渠道。</p>
+  <ul>
+    <li><strong>渠道</strong>：左上角选择渠道，下面只列这个渠道的资源，渠道名后面是搜到的条数。</li>
+    <li><strong>排序</strong>：右上角可选 <span class="ui">最新发布</span>、<span class="ui">最早发布</span>、<span class="ui">文件名 A–Z</span> 或 <span class="ui">文件名 Z–A</span>。不提供发布时间的渠道，用 <span class="ui">默认顺序</span> 代替按时间排序。</li>
+    <li>片名或年份对不上的资源颜色较淡，不论怎么排序都在后面，仍然可以下载。</li>
+  </ul>
+  <p>不同类型的资源，按钮也不同：</p>
   <ul>
     <li><strong>115 分享</strong>：点 <span class="ui">入库</span>，会打开填好链接的 <a href="#files-share">转存分享</a> 窗口，在里面选择转存还是直连入库（直连入库需要打开 <span class="ui">分享直连</span> 插件）。</li>
     <li><strong>115 秒传</strong>：点 <span class="ui">秒传</span>，在后台将资源秒传到 115 待整理目录并自动整理入库，可在 <a href="#tasks">任务记录</a> 查看进度。</li>
@@ -791,7 +797,7 @@
     <li>需要积分解锁的资源会标出积分数，第一次点击只会变成 <span class="ui">确认解锁</span>，再点一次才会扣分。手动解锁不受 <a href="#discover-points">渠道上限</a> 限制，但会计入当天和这部作品的已用积分。</li>
   </ul>
   <h2 id="discover-acquire">自动下载</h2>
-  <p>在 <a href="#plugins">插件中心</a> 打开一个搜索插件（<a href="#plugins-torznab">Torznab 搜索</a> 或 <a href="#plugins-re0">RE0</a>）后，追踪中的订阅会自动补齐。磁力资源需要打开一个下载插件（<a href="#plugins-offline115">115 离线下载</a> 或 <a href="#plugins-qbittorrent">qBittorrent</a>）；115 分享和 115 秒传不需要下载插件，但要设置好 115 待整理目录：</p>
+  <p>在 <a href="#plugins">插件中心</a> 打开一个搜索插件（<a href="#plugins-torznab">Torznab 搜索</a>、<a href="#plugins-re0">RE0</a> 或 <a href="#plugins-anime-bt">动漫资源站</a>）后，追踪中的订阅会自动补齐。磁力资源需要打开一个下载插件（<a href="#plugins-offline115">115 离线下载</a> 或 <a href="#plugins-qbittorrent">qBittorrent</a>）；115 分享和 115 秒传不需要下载插件，但要设置好 115 待整理目录：</p>
   <ol>
     <li>按订阅缺的集（电影按片名和年份）去搜索，还没播出的集不搜，只保留片名、季和集都对得上的资源；整季合集也会考虑。</li>
     <li>用当前的 <a href="#quality-score">洗版规则</a> 打分，命中排除词、低于最低分、或不比库里已有版本好的资源都会被跳过，剩下的画质分最高的优先；和最高分差距小于预设的最小升级分差时算画质接近，选 <a href="#discover-points">资源渠道</a> 里排在前面的，同一渠道选积分少的（剧集按平均每集的积分比较），积分也一样再看分数和做种人数。分数按资源名称和资源站标注的分辨率、来源计算，不会在下载前检查文件内容。</li>
@@ -932,7 +938,7 @@
   </ul>
   <p>装不上的插件会说明原因，例如需要更新版本的 Meridian，或者与内置插件重名。安装包会按仓库索引里的 SHA-256 校验，下载内容被改动过就拒绝安装。</p>
 
-  <p>安装并启用榜单插件后，到 <a href="#discover">发现与订阅</a> 选择对应榜单，例如 Bangumi 新番日历。未配置 TMDb 也能浏览；没有对应 TMDb 条目的作品可打开来源页查看。</p>
+  <p>安装并启用榜单插件后，到 <a href="#discover">发现与订阅</a> 选择对应榜单，例如 Bangumi 新番日历在 <span class="ui">Bangumi</span> 来源里。未配置 TMDb 也能浏览；没有对应 TMDb 条目的作品可打开来源页查看。</p>
 
   <h2 id="plugins-notify">消息通知</h2>
   <p>把 Meridian 的动静推送到手机。默认是关闭的，填好渠道后打开开关即可。Telegram 由 <a href="#plugins-telegram">Telegram 机器人</a> 负责，推送和交互是同一个机器人。支持的渠道：</p>
@@ -981,6 +987,19 @@
     <tr><td><span class="ui">分类</span></td><td>可不填。默认电影搜 2000，剧集搜 5000，动画搜 5070 和 5000</td></tr>
   </table></div>
   <p>Prowlarr 的每个索引器有各自的地址，想同时搜多个索引器，点 <span class="ui">再建一份</span>。只给出种子下载链接的资源，插件会自己取出磁力链接再交给下载器。</p>
+
+  <h2 id="plugins-anime-bt">动漫资源站</h2>
+  <p>从 <a href="#plugins-market">插件仓库</a> 安装，直接搜索公开的动漫 BT 站，供 <a href="#discover-resources">按片搜资源</a> 和 <a href="#discover-acquire">自动下载</a> 使用。不需要账号，每个站是一个插件，可以只装需要的：</p>
+  <div class="table-wrap"><table>
+    <tr><th>插件</th><th>说明</th></tr>
+    <tr><td><span class="ui">蜜柑计划搜索</span></td><td>只收录番剧，搜不到电影。<span class="ui">站点地址</span> 可在 <code>mikanani.me</code> 和 <code>mikanime.tv</code> 之间选择</td></tr>
+    <tr><td><span class="ui">动漫花园</span></td><td>中文字幕组资源较全，标出做种人数</td></tr>
+    <tr><td><span class="ui">Nyaa</span></td><td>国际站，原盘和英文字幕资源较多，标出做种人数</td></tr>
+    <tr><td><span class="ui">ACG.RIP</span></td><td>站点只提供种子文件，下载时自动换成磁力链接</td></tr>
+    <tr><td><span class="ui">末日动漫</span></td><td>中文字幕组资源</td></tr>
+    <tr><td><span class="ui">萌番组</span></td><td>中文字幕组资源</td></tr>
+  </table></div>
+  <p><span class="ui">字幕组筛选</span> 填字幕组名称，多个用逗号分隔，留空表示不限。<span class="ui">每次最多返回</span> 默认 50 条。点 <span class="ui">测试连接</span> 可以确认站点能否访问。搜到的都是磁力资源，需要打开一个下载插件（<a href="#plugins-offline115">115 离线下载</a> 或 <a href="#plugins-qbittorrent">qBittorrent</a>）。</p>
 
   <h2 id="plugins-re0">RE0</h2>
   <p>在 RE0 资源站按 TMDb 查找一部片的 115 分享和磁力，供 <a href="#discover-resources">按片搜资源</a> 和 <a href="#discover-acquire">自动下载</a> 使用。资源需要用你的 RE0 账号积分解锁：手动点 <span class="ui">入库</span> 或 <span class="ui">下载</span> 时先确认再扣分，自动下载能花多少由 <a href="#discover-points">资源渠道</a> 的上限决定，默认不花积分。插件还可以 <a href="#plugins-re0-checkin">定时签到</a>。</p>

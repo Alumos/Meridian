@@ -81,6 +81,10 @@
 ## 资源渠道与洗版（`unlock.rs`、`acquisition.rs`、`upgrade.rs`）
 
 - 一个渠道就是一个搜索插件实例，设置（`acquisition.channels`）按 `instance_slug` 存，配置备份靠它恢复；不要在主程序里写死渠道名。保存过设置后新装的渠道排在最后、上限为 0。
+- 搜索一律经过 `resource_search::search_by_names`：原名和译名各搜一次再合并。只搜原名会漏掉中文站的大部分资源。
+- 搜索插件在 `extra-json` 的 `published` 里给出发布时间（RFC 3339 或 RFC 2822），主程序统一成 UTC 的 `published_at`，资源弹窗靠它按时间排序。站点不统计做种人数时不要填 `seeders`：自动下载会跳过做种为 0 的资源。
+- 资源弹窗按渠道分别请求（`/discover/resources/search` 带 `instance_id`），慢的站点不能拖住其他渠道。片名对不上的（`matched = false`）在任何排序下都排在后面。
+- 发现页的榜单按来源分组（`DiscoverPage.tsx` 的 `chartGroups`）：榜单插件的名称以已有来源的名称开头（如「Bangumi 新番日历」）就并入那一组，否则自成一组。
 - 花费记在 `point_spends`，带 `channel` 和 `work`，所有自动获取都要先过 `Budget::allows`。秒传包按实际发出的文件计费，所以先裁剪清单再记账；其他资源在 `resolve_link` 里记账。
 - 选资源的顺序：画质差距达到最小升级分差的优先，其次看渠道顺序，最后看每集平均花费。
 - 洗版入库时沿用库里的元数据（`meridian-media/src/stored.rs`），不请求 TMDb；新集、资料不全、锁定了自定义标题的作品仍走完整刮削。播放进度在同一个事务里转到新文件。

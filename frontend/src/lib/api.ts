@@ -1734,6 +1734,8 @@ interface ResourceCandidate {
   share_code: string | null
   resolution: string | null
   subtitle: string | null
+  /** RFC 3339 in UTC; left out by sites that name no date. */
+  published_at?: string
   extra?: {
     unlock_points?: number | null
     unlocked?: boolean
@@ -1794,6 +1796,7 @@ export function searchResources(payload: {
   title: string
   original_title: string | null
   year: number | null
+  instance_id: string
 }) {
   return postJson<ResourceSourceResults[]>('/api/v1/discover/resources/search', payload)
 }
@@ -2854,7 +2857,7 @@ interface BrowseCategory {
   description?: string
 }
 
-interface BrowseSource {
+export interface BrowseSource {
   instance_id: string
   name: string
   plugin_id: string
@@ -3031,6 +3034,7 @@ export interface ChannelConfig {
 }
 
 export interface ResourceChannel extends ChannelConfig {
+  instance_id: string
   name: string
   /** Spent within the last 24 hours. */
   spent: number

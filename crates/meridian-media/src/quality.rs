@@ -900,25 +900,22 @@ pub fn release_names_title(parsed: &ParsedMedia, titles: &[&str]) -> bool {
         .any(|t| !t.is_empty() && keys.contains(&t))
 }
 
-/// Loose match keys of a parsed release; a mixed `中文 English` title also yields each half.
+/// Loose match keys of a parsed release; a mixed `中文 English` title also yields each half, and
+/// `中文 / Romaji` each name.
 fn title_keys(parsed: &ParsedMedia) -> Vec<String> {
+    let mut parts = Vec::new();
+    for raw in std::iter::once(&parsed.title).chain(&parsed.alternate_title) {
+        parts.push(raw.as_str());
+        if let Some(at) = script_boundary(raw) {
+            parts.extend([&raw[..at], &raw[at..]]);
+        }
+    }
+    parts.extend(parsed.title_aliases.iter().map(String::as_str));
     let mut keys = Vec::new();
-    for raw in [
-        Some(parsed.title.as_str()),
-        parsed.alternate_title.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        let parts = match script_boundary(raw) {
-            Some(at) => vec![raw, &raw[..at], &raw[at..]],
-            None => vec![raw],
-        };
-        for part in parts {
-            let key = loose_title(part);
-            if !key.is_empty() && !keys.contains(&key) {
-                keys.push(key);
-            }
+    for part in parts {
+        let key = loose_title(part);
+        if !key.is_empty() && !keys.contains(&key) {
+            keys.push(key);
         }
     }
     keys
@@ -1078,6 +1075,20 @@ mod tests {
         })
         .await;
         (failed, calls.into_inner())
+    }
+
+    #[test]
+    fn fansub_names_are_matched_by_either_title() {
+        let names = |release: &str, titles: &[&str]| {
+            release_names_title(&parse_media_filename(release, None, None), titles)
+        };
+        for release in [
+            "[示例字幕组] 星之旅人 restart / Hoshi no Tabibito Restart [11][WebRip][1080p]",
+            "[示例组] 星之旅人 restart / Hoshi no Tabibito: Restart - 12 (Web 1920x1080 AVC AAC MKV)",
+        ] {
+            assert!(names(release, &["星之旅人 restart"]), "{release}");
+            assert!(!names(release, &["星之旅途"]), "{release}");
+        }
     }
 
     #[tokio::test]

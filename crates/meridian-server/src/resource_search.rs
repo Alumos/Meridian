@@ -118,18 +118,48 @@ pub enum TakeOutcome {
     Rapid { job_id: Uuid, file_count: usize },
 }
 
-fn keywords(q: &MediaQuery) -> Vec<String> {
+/// The names a work is searched by, the original one first.
+pub(crate) fn search_names(original_title: Option<&str>, title: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for t in [q.original_title.as_deref(), Some(q.title.as_str())]
-        .into_iter()
-        .flatten()
-    {
+    for t in original_title.into_iter().chain([title]) {
         let t = t.trim();
         if !t.is_empty() && !out.iter().any(|k| k == t) {
             out.push(t.to_owned());
         }
     }
     out
+}
+
+/// A site that withholds the link lists releases under the work's `TMDb` id, so searching it by
+/// another name finds nothing new.
+fn listed_by_id(found: &[ResourceCandidate]) -> bool {
+    found
+        .iter()
+        .any(|c| c.link.is_none() && c.share_code.is_none())
+}
+
+/// What `inst` finds under all of `names`, and why it failed if it did. Fansubs post under either
+/// name of a work, seldom under both. Only the first search carries the ids in `q`.
+pub(crate) async fn search_by_names(
+    state: &AppState,
+    inst: &PluginInstanceRecord,
+    q: ResourceQuery,
+    names: &[String],
+) -> (Vec<ResourceCandidate>, Option<String>) {
+    let mut found = Vec::new();
+    let mut q = q;
+    for name in names {
+        q.keyword.clone_from(name);
+        match state.plugin_runtime.search(inst, &q).await {
+            Ok(list) => found.extend(list),
+            Err(err) => return (found, Some(err.to_string())),
+        }
+        if listed_by_id(&found) {
+            break;
+        }
+        q.tmdb_id = None;
+    }
+    (found, None)
 }
 
 fn names_title(q: &MediaQuery, release: &str) -> bool {
@@ -161,32 +191,15 @@ async fn search_one(
     state: &AppState,
     inst: &PluginInstanceRecord,
     q: &MediaQuery,
-    keywords: &[String],
+    names: &[String],
 ) -> SourceResults {
-    let tmdb_id = q.tmdb_id.filter(|id| *id > 0).map(|id| id.to_string());
-    let mut found = Vec::new();
-    let mut error = None;
-    for (idx, keyword) in keywords.iter().enumerate() {
-        let rq = ResourceQuery {
-            keyword: keyword.clone(),
-            kind: Some(q.kind.clone()),
-            imdb_id: None,
-            tmdb_id: if idx == 0 { tmdb_id.clone() } else { None },
-            season: q.season.filter(|_| q.kind == "tv"),
-            episode: None,
-        };
-        match state.plugin_runtime.search(inst, &rq).await {
-            Ok(list) if list.is_empty() => {}
-            Ok(list) => {
-                found = list;
-                break;
-            }
-            Err(err) => {
-                error = Some(err.to_string());
-                break;
-            }
-        }
-    }
+    let rq = ResourceQuery {
+        kind: Some(q.kind.clone()),
+        tmdb_id: q.tmdb_id.filter(|id| *id > 0).map(|id| id.to_string()),
+        season: q.season.filter(|_| q.kind == "tv"),
+        ..ResourceQuery::default()
+    };
+    let (found, error) = search_by_names(state, inst, rq, names).await;
     let mut seen = HashSet::new();
     let mut releases: Vec<FoundRelease> = found
         .into_iter()
@@ -235,14 +248,14 @@ pub async fn search_media(
             return Err("这个搜索插件已关闭".to_owned());
         }
     }
-    let words = keywords(q);
-    if words.is_empty() {
+    let names = search_names(q.original_title.as_deref(), &q.title);
+    if names.is_empty() {
         return Err("缺少片名".to_owned());
     }
     Ok(join_all(
         searchers
             .iter()
-            .map(|inst| search_one(state, inst, q, &words)),
+            .map(|inst| search_one(state, inst, q, &names)),
     )
     .await)
 }
@@ -626,11 +639,21 @@ mod tests {
     }
 
     #[test]
-    fn keywords_prefer_original_title_without_duplicates() {
-        let mut q = movie();
-        assert_eq!(keywords(&q), ["Project Hail Mary", "挽救计划"]);
-        q.original_title = Some("挽救计划".to_owned());
-        assert_eq!(keywords(&q), ["挽救计划"]);
+    fn names_prefer_original_title_without_duplicates() {
+        assert_eq!(
+            search_names(Some("Project Hail Mary"), "挽救计划"),
+            ["Project Hail Mary", "挽救计划"]
+        );
+        assert_eq!(search_names(Some(" 挽救计划 "), "挽救计划"), ["挽救计划"]);
+    }
+
+    #[test]
+    fn only_withheld_links_end_the_search_early() {
+        let release = |link: Option<&str>| -> ResourceCandidate {
+            serde_json::from_value(json!({ "id": "1", "title": "x", "link": link })).unwrap()
+        };
+        assert!(!listed_by_id(&[release(Some("magnet:?xt=urn:btih:00"))]));
+        assert!(listed_by_id(&[release(None)]));
     }
 
     #[test]

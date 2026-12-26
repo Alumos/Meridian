@@ -31,6 +31,7 @@ use crate::notifications::notify;
 use crate::rapid_ingest::{
     RapidTransferFile, RapidTransferPlan, enqueue_rapid_transfer, parse_rapid_plan,
 };
+use crate::resource_search::{search_by_names, search_names};
 use crate::routes::shares::{ShareReceiveRequest, share_root_ids, start_share_receive};
 use crate::state::AppState;
 use crate::unlock::{
@@ -564,51 +565,29 @@ pub(crate) async fn search_all(
 ) -> (Vec<Found>, Option<String>) {
     let work = &w.work;
     let mut failed = None;
-    let tmdb_id = (work.source == "tmdb").then(|| work.external_id.clone());
-    let mut keywords: Vec<String> = Vec::new();
-    for t in [work.original_title.as_deref(), Some(work.title.as_str())]
-        .into_iter()
-        .flatten()
-    {
-        let t = t.trim();
-        if !t.is_empty() && !keywords.iter().any(|k| k == t) {
-            keywords.push(t.to_owned());
-        }
-    }
+    let names = search_names(work.original_title.as_deref(), &work.title);
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for (channel, Channel { inst, .. }) in channels.list.iter().enumerate() {
-        for (idx, keyword) in keywords.iter().enumerate() {
-            let q = ResourceQuery {
-                keyword: keyword.clone(),
-                kind: Some(work.kind.clone()),
-                imdb_id: None,
-                tmdb_id: if idx == 0 { tmdb_id.clone() } else { None },
-                season: (work.kind == "tv")
-                    .then_some(w.season)
-                    .flatten()
-                    .and_then(|s| u32::try_from(s).ok()),
-                episode: None,
-            };
-            match state.plugin_runtime.search(inst, &q).await {
-                Ok(list) => {
-                    let found = !list.is_empty();
-                    for c in list {
-                        let key = c.info_hash.clone().unwrap_or_else(|| release_key(inst, &c));
-                        if seen.insert(key) {
-                            out.push((c, channel));
-                        }
-                    }
-                    if found {
-                        break;
-                    }
-                }
-                Err(err) => {
-                    tracing::warn!(plugin = %inst.display_name, error = %err, "resource search failed");
-                    failed = Some(format!("{}：{err}", inst.display_name));
-                    break;
-                }
+        let q = ResourceQuery {
+            kind: Some(work.kind.clone()),
+            tmdb_id: (work.source == "tmdb").then(|| work.external_id.clone()),
+            season: (work.kind == "tv")
+                .then_some(w.season)
+                .flatten()
+                .and_then(|s| u32::try_from(s).ok()),
+            ..ResourceQuery::default()
+        };
+        let (found, error) = search_by_names(state, inst, q, &names).await;
+        for c in found {
+            let key = c.info_hash.clone().unwrap_or_else(|| release_key(inst, &c));
+            if seen.insert(key) {
+                out.push((c, channel));
             }
+        }
+        if let Some(err) = error {
+            tracing::warn!(plugin = %inst.display_name, error = %err, "resource search failed");
+            failed = Some(format!("{}：{err}", inst.display_name));
         }
     }
     (out, failed)

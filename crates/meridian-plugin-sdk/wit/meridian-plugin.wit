@@ -45,6 +45,7 @@ interface types {
     /// or a link the plugin's `resolve` ui-action turns into one; the action receives
     /// `{id, url, title, extra}` and returns the link (for paid shares, it unlocks them).
     /// `share-code` marks a 115 share. `extra-json` may carry `seeders`, `info_hash`,
+    /// `published` (when the site published it, as RFC 3339 or the RFC 2822 date of a feed),
     /// `unlock_points` (cost to unlock) and `unlocked`.
     record search-candidate {
         candidate-id: string,

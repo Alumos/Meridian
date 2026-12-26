@@ -217,34 +217,42 @@ pub fn plan_subtitles<'a>(
     planned
 }
 
-/// Names for a video's subtitles exported beside its `.strm`, given each one's language and
-/// format in display order: `{stem}.zh-CN.srt`, then `{stem}.2.zh-CN.srt` for another of the
-/// same language and format. The language stays last, where media servers look for it.
+/// Name of a subtitle beside its `.strm`: `{stem}.zh-CN.srt`, or `{stem}.2.zh-CN.srt` for the
+/// second of the same language and format. The language stays last, where media servers look
+/// for it.
+#[must_use]
+pub fn export_file_name(stem: &str, language: Option<&str>, format: &str, nth: usize) -> String {
+    let suffix = match language {
+        Some("zh-Hans") => format!("zh-CN.{format}"),
+        Some("zh-Hant") => format!("zh-TW.{format}"),
+        Some(code) => format!("{code}.{format}"),
+        None => format.to_owned(),
+    };
+    if nth <= 1 {
+        format!("{stem}.{suffix}")
+    } else {
+        format!("{stem}.{nth}.{suffix}")
+    }
+}
+
+/// [`export_file_name`] for all subtitles of a video, given each one's language and format in
+/// display order.
 #[must_use]
 pub fn export_file_names<'a>(
     stem: &str,
     subtitles: impl IntoIterator<Item = (Option<&'a str>, &'a str)>,
 ) -> Vec<String> {
-    let mut seen: Vec<String> = Vec::new();
-    subtitles
-        .into_iter()
-        .map(|(language, format)| {
-            let suffix = match language {
-                Some("zh-Hans") => format!("zh-CN.{format}"),
-                Some("zh-Hant") => format!("zh-TW.{format}"),
-                Some(code) => format!("{code}.{format}"),
-                None => format.to_owned(),
-            };
-            let earlier = seen.iter().filter(|s| **s == suffix).count();
-            let name = if earlier == 0 {
-                format!("{stem}.{suffix}")
-            } else {
-                format!("{stem}.{}.{suffix}", earlier + 1)
-            };
-            seen.push(suffix);
-            name
-        })
-        .collect()
+    let mut names: Vec<String> = Vec::new();
+    for (language, format) in subtitles {
+        let mut nth = 1;
+        let mut name = export_file_name(stem, language, format, nth);
+        while names.contains(&name) {
+            nth += 1;
+            name = export_file_name(stem, language, format, nth);
+        }
+        names.push(name);
+    }
+    names
 }
 
 /// Normalizes a sidecar extension to one of `srt` / `ass` / `ssa` / `vtt`.

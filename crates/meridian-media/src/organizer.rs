@@ -552,6 +552,8 @@ pub struct MediaPipelineService {
     storage_paths_fill: Arc<tokio::sync::Mutex<()>>,
     /// Held while a subtitle is fetched ahead of use, so that only one is at a time.
     pub(crate) subtitle_download: Arc<Mutex<()>>,
+    /// Held while a subtitle file is named, written or moved.
+    pub(crate) subtitle_files: Arc<Mutex<()>>,
 }
 
 impl MediaPipelineService {
@@ -581,6 +583,7 @@ impl MediaPipelineService {
             storage_paths_cache: Arc::default(),
             storage_paths_fill: Arc::default(),
             subtitle_download: Arc::default(),
+            subtitle_files: Arc::default(),
         }
     }
 
@@ -868,7 +871,7 @@ impl MediaPipelineService {
             ));
         }
         let proj_root = PathBuf::from(trimmed_root);
-        let rows = MediaRepo::list_cloud_media_files_for_strm(&self.db_pool).await?;
+        let rows = MediaRepo::list_cloud_media_files_for_strm(&self.db_pool, None).await?;
 
         let mut report = StrmSyncReport {
             strm_root_dir: trimmed_root.to_owned(),
@@ -924,7 +927,7 @@ impl MediaPipelineService {
                 report.written_nfo +=
                     write_backfill_nfo(&self.local_fs, row, &work_dir, &file_stem)?;
             }
-            self.export_subtitles(row.media_file_id, &strm_path).await?;
+            self.place_subtitles(row.media_file_id, &strm_path).await?;
         }
 
         if let Some(tx) = progress {
@@ -1808,7 +1811,6 @@ impl MediaPipelineService {
         }
         if let Some(file_id) = log.media_file_id {
             MediaRepo::delete_media_file_and_orphans(&self.db_pool, file_id).await?;
-            self.remove_subtitle_files(&[file_id]).await;
         }
         Ok(())
     }
@@ -3464,11 +3466,7 @@ impl MediaPipelineService {
             )
             .await?;
         if input.storage_account_id.is_some() && !input.companion_subtitles.is_empty() {
-            self.queue_subtitles(
-                media_file.id,
-                PathBuf::from(&effective_display_target),
-                false,
-            );
+            self.queue_subtitles(media_file.id, false);
         }
 
         Ok((
@@ -3519,11 +3517,7 @@ impl MediaPipelineService {
                         .iter()
                         .any(|b| b.id == now.id && b.fetched_at.is_some())
             });
-            self.queue_subtitles(
-                existing.id,
-                PathBuf::from(&existing.local_or_strm_path),
-                replaced,
-            );
+            self.queue_subtitles(existing.id, replaced);
         }
         Ok(())
     }
@@ -5780,7 +5774,7 @@ fn push_safe_rel_segments(raw_segments: &[&str]) -> Option<PathBuf> {
     Some(out)
 }
 
-fn resolve_backfill_target(
+pub(crate) fn resolve_backfill_target(
     row: &CloudMediaFileForStrm,
     proj_root: &Path,
 ) -> Option<(PathBuf, String, String)> {

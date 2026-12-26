@@ -22,9 +22,13 @@ pub struct MediaSubtitleRecord {
     pub size_bytes: i64,
     pub remote_id: Option<String>,
     pub pickcode: Option<String>,
+    /// Where the file lies on this machine: the user's own, or the one the text was written to.
     pub local_path: Option<String>,
+    /// Set while the written file holds the text of the current subtitle.
     pub fetched_at: Option<OffsetDateTime>,
     pub fetch_error: Option<String>,
+    /// Made by Meridian rather than found beside the video.
+    pub generated: bool,
 }
 
 /// One subtitle row to insert alongside a freshly organized `media_files` row.
@@ -92,7 +96,8 @@ pub struct GeneratedSubtitle<'a> {
 macro_rules! subtitle_cols {
     () => {
         "id, media_file_id, file_name, format, language, label, is_default, \
-         sort_order, size_bytes, remote_id, pickcode, local_path, fetched_at, fetch_error"
+         sort_order, size_bytes, remote_id, pickcode, local_path, fetched_at, fetch_error, \
+         origin = 'generated' AS generated"
     };
 }
 
@@ -119,7 +124,7 @@ impl SubtitleRepo {
                 ON CONFLICT (media_file_id, file_name) DO UPDATE
                    SET language = EXCLUDED.language, size_bytes = EXCLUDED.size_bytes,
                        remote_id = EXCLUDED.remote_id, pickcode = EXCLUDED.pickcode,
-                       local_path = EXCLUDED.local_path,
+                       local_path = COALESCE(EXCLUDED.local_path, media_subtitles.local_path),
                        content = NULL, fetched_at = NULL, fetch_error = NULL
                  WHERE media_subtitles.origin = 'sidecar'
                    AND (media_subtitles.size_bytes, media_subtitles.remote_id)
@@ -190,21 +195,65 @@ impl SubtitleRepo {
         Ok(row.and_then(|(c,)| c))
     }
 
-    /// Records that the text of `sub` is now in its file. Nothing happens when the subtitle was
-    /// replaced in the meantime: what was fetched is the old one.
-    pub async fn mark_fetched(pool: &PgPool, sub: &MediaSubtitleRecord) -> Result<(), DbError> {
-        sqlx::query(
+    /// Records that the text of `sub` is now in the file at `local_path`. `false`, and nothing happens, when the subtitle was replaced in the
+    /// meantime: what was written is the old one.
+    pub async fn mark_fetched(
+        pool: &PgPool,
+        sub: &MediaSubtitleRecord,
+        local_path: &str,
+    ) -> Result<bool, DbError> {
+        let marked = sqlx::query(
             r"
-            UPDATE media_subtitles SET content = NULL, fetched_at = now(), fetch_error = NULL
+            UPDATE media_subtitles
+            SET content = NULL, local_path = $4, fetched_at = now(), fetch_error = NULL
             WHERE id = $1 AND size_bytes = $2 AND remote_id IS NOT DISTINCT FROM $3
             ",
         )
         .bind(sub.id)
         .bind(sub.size_bytes)
         .bind(sub.remote_id.as_deref())
+        .bind(local_path)
+        .execute(pool)
+        .await?
+        .rows_affected();
+        Ok(marked > 0)
+    }
+
+    /// Sets where a generated subtitle was written.
+    pub async fn set_local_path_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        id: Uuid,
+        local_path: &str,
+    ) -> Result<(), DbError> {
+        sqlx::query("UPDATE media_subtitles SET local_path = $2 WHERE id = $1")
+            .bind(id)
+            .bind(local_path)
+            .execute(&mut **tx)
+            .await?;
+        Ok(())
+    }
+
+    /// Forgets the file of a subtitle that was deleted from the disk and has no other source,
+    /// which takes it out of subtitle lists.
+    pub async fn forget_file(pool: &PgPool, id: Uuid) -> Result<(), DbError> {
+        sqlx::query(
+            "UPDATE media_subtitles SET local_path = NULL, fetched_at = NULL WHERE id = $1",
+        )
+        .bind(id)
         .execute(pool)
         .await?;
         Ok(())
+    }
+
+    /// Whether another subtitle's file is at `path`.
+    pub async fn path_taken(pool: &PgPool, path: &str, except: Uuid) -> Result<bool, DbError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM media_subtitles WHERE local_path = $1 AND id <> $2)",
+        )
+        .bind(path)
+        .bind(except)
+        .fetch_one(pool)
+        .await?)
     }
 
     /// Drops text that is safely in its file, unless it changed since `content` was read.
@@ -236,31 +285,13 @@ impl SubtitleRepo {
             JOIN media_files f ON f.id = s.media_file_id
             LEFT JOIN storage_nodes n ON n.id = f.storage_node_id
             WHERE s.content IS NOT NULL
-               OR (f.is_current AND s.origin = 'sidecar' AND s.local_path IS NULL
+               OR (f.is_current AND s.origin = 'sidecar'
                    AND (s.pickcode IS NOT NULL OR n.is_zero_byte_share))
             ORDER BY s.content IS NULL, s.media_file_id, s.sort_order
             ",
         )
         .fetch_all(pool)
         .await?)
-    }
-
-    /// Which of `ids` are media files the library still has, or `None` when it has no files at all.
-    pub async fn known_files(
-        pool: &PgPool,
-        ids: &[Uuid],
-    ) -> Result<Option<std::collections::HashSet<Uuid>>, DbError> {
-        let any: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM media_files)")
-            .fetch_one(pool)
-            .await?;
-        if !any {
-            return Ok(None);
-        }
-        let known: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM media_files WHERE id = ANY($1)")
-            .bind(ids)
-            .fetch_all(pool)
-            .await?;
-        Ok(Some(known.into_iter().collect()))
     }
 
     /// Sets the language of a subtitle whose file name did not tell it, once its text has
@@ -403,6 +434,11 @@ impl SubtitleRepo {
                SET format = EXCLUDED.format, language = EXCLUDED.language,
                    label = EXCLUDED.label, is_default = TRUE, sort_order = -1,
                    size_bytes = EXCLUDED.size_bytes, content = NULL,
+                   -- A file of the user's own is not taken over.
+                   local_path = CASE WHEN media_subtitles.origin = 'generated'
+                                       OR media_subtitles.remote_id IS NOT NULL
+                                       OR media_subtitles.pickcode IS NOT NULL
+                                     THEN media_subtitles.local_path END,
                    fetched_at = now(), fetch_error = NULL, origin = 'generated'
             RETURNING ",
             subtitle_cols!()

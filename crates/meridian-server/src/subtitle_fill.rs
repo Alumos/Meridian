@@ -13,7 +13,6 @@
 //! 4. The result is stored as the video's generated subtitle in the database.
 
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -269,7 +268,7 @@ impl FileJob<'_> {
         self.state
             .media_pipeline
             .store_generated_subtitle(
-                self.target.media_file_id,
+                &file,
                 &GeneratedSubtitle {
                     file_name: &file_name,
                     format,
@@ -284,14 +283,6 @@ impl FileJob<'_> {
             SubtitleRepo::clear_translation_cache(pool, self.target.media_file_id).await
         {
             tracing::warn!(%err, "clearing translated subtitle lines failed");
-        }
-        if let Err(err) = self
-            .state
-            .media_pipeline
-            .export_subtitles(file.media_file_id, Path::new(&file.local_or_strm_path))
-            .await
-        {
-            tracing::warn!(file_id = %file.media_file_id, %err, "writing subtitle beside .strm failed");
         }
         Ok(if label == LABEL_CONVERTED {
             Outcome::Converted

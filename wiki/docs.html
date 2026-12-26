@@ -191,9 +191,9 @@
   <p>左边是容器内路径，保持不变；在后台设置里填写路径时，填的都是容器内路径。</p>
   <div class="table-wrap"><table>
     <tr><th>容器内路径</th><th>用途</th><th>建议</th></tr>
-    <tr><td><code>/app/data</code></td><td>应用配置、下载到本地的字幕，以及加密主密钥 <code>master.key</code></td><td>必选，放固态盘，务必备份</td></tr>
+    <tr><td><code>/app/data</code></td><td>应用配置与加密主密钥 <code>master.key</code></td><td>必选，放固态盘，务必备份</td></tr>
     <tr><td><code>/app/cache</code></td><td>去重后的海报、剧照、缩略图、演员头像；转码好的分片，按 <a href="#players-transcode-cache">转码缓存</a> 的上限和保留时间自动清理</td><td>必选，可放机械盘</td></tr>
-    <tr><td><code>/strm</code></td><td><code>.strm</code> 播放文件与随片 <code>.nfo</code>、字幕、海报</td><td>需要外部媒体服务器扫库时使用</td></tr>
+    <tr><td><code>/strm</code></td><td><code>.strm</code> 播放文件与随片 <code>.nfo</code>、字幕、海报</td><td>必选：外挂字幕只存在这里，外部媒体服务器也扫描这个目录</td></tr>
     <tr><td><code>/media</code></td><td>NAS 本地影视根目录</td><td>管理本地影视或硬链接整理时使用；属主不会被修改</td></tr>
   </table></div>
   <p>需要让 Meridian 看到更多本地目录时，在 compose 里追加挂载卷，再在 <code>meridian</code> 的 <code>environment</code> 里列出全部目录，例如 <code>MERIDIAN_LOCAL_ROOTS: /app/cache,/strm,/media,/media2</code>，文件管理与目录选择器就能浏览到它。</p>
@@ -391,18 +391,20 @@
   <ol class="steps">
     <li><strong>开启生成</strong>进入 <span class="ui">系统与凭据库</span> → <span class="ui">存储与 STRM</span>，打开 <span class="ui">整理时自动生成 STRM 与元数据</span>。Meridian 会把 <code>.strm</code>、<code>.nfo</code>、字幕和海报写入 <code>/strm</code>。</li>
     <li><strong>填写 STRM 访问地址</strong>填外部媒体服务器访问 Meridian 用的地址，例如 <code>http://192.168.1.10:8080</code>（NAS 的局域网 IP 加部署时的访问端口）。播放器读到 <code>.strm</code> 后会请求这个地址，再由 Meridian 跳转到 115 直链。留空时写入 <code>http://127.0.0.1:8080</code>，只有和 Meridian 处在同一网络环境的程序才能访问。</li>
-    <li><strong>重写已有文件</strong>修改地址后点击 <span class="ui">为已入库影片生成</span>，已有的 <code>.strm</code> 会按新地址重写，已下载到本地的字幕也会补写到旁边。</li>
+    <li><strong>重写已有文件</strong>修改地址后点击 <span class="ui">为已入库影片生成</span>，已有的 <code>.strm</code> 会按新地址重写。换过 STRM 目录时，已下载的字幕会一起移过去。</li>
     <li><strong>挂载给媒体服务器</strong>把主机上的 STRM 目录挂载进 Emby/Jellyfin 容器，新建媒体库指向它。</li>
   </ol>
-  <p>字幕写在 <code>.strm</code> 旁边，文件名带语言，例如 <code>{视频名}.zh-CN.srt</code>；同一语言有多条时，从第二条起加序号，例如 <code>{视频名}.2.zh-CN.srt</code>。支持 SRT、ASS / SSA 和 WebVTT。网盘里的字幕要先<a href="#players-subtitles">下载到本地</a>，会比 <code>.strm</code> 晚一些出现；网盘里的原文件不改名。</p>
+  <p>字幕也在 <code>.strm</code> 旁边，见 <a href="#players-subtitles">外挂字幕</a>。</p>
 
   <h2 id="players-subtitles">外挂字幕</h2>
-  <p>和视频放在一起的 SRT、ASS / SSA、WebVTT 字幕随影片入库，正文以文件形式存在 <code>/app/data/subtitles</code>。内置影院和 Emby / Jellyfin 客户端选用字幕时，由 Meridian 从本地发给播放器；本地还没有的，当场从网盘取一次并存下来。</p>
+  <p>和视频放在一起的 SRT、ASS / SSA、WebVTT 字幕随影片入库，下载后存在 <code>.strm</code> 旁边。内置影院、连接 Meridian 的 Emby / Jellyfin 客户端，以及扫描 STRM 目录的媒体服务器，用的都是这一份文件；直接修改它，播放时就会生效。</p>
   <ul>
-    <li><span class="ui">系统与凭据库</span> → <span class="ui">存储与 STRM</span> 里的 <span class="ui">入库后下载字幕到本地</span> 默认打开，新入库影片的字幕由后台逐条下载。关闭后，第一次选用时才下载。</li>
+    <li>文件名带语言，例如 <code>{视频名}.zh-CN.srt</code>；同一语言有多条，或者旁边已有同名的其他文件时加序号，例如 <code>{视频名}.2.zh-CN.srt</code>。网盘里的原文件不改名。</li>
+    <li><span class="ui">系统与凭据库</span> → <span class="ui">存储与 STRM</span> 里的 <span class="ui">伴生字幕</span> 默认打开，新入库影片的字幕由后台逐条下载，会比 <code>.strm</code> 晚一些出现。关闭它或 <span class="ui">整理时自动生成 STRM 与元数据</span> 后，字幕在播放时临时从网盘读取，不保存；AI 生成的字幕仍会保存。</li>
     <li>已经在库里的影片，点 <span class="ui">已入库影片的字幕</span> 旁的 <span class="ui">下载到本地</span> 统一补齐，进度见 <a href="#tasks">任务记录</a>。为避免触发 115 风控，每条之间会停顿，片库大时需要较长时间；连续失败时自动停下，再点一次会接着处理剩下的。</li>
-    <li>分享直连的影片不会批量下载，在播放时选用过的字幕才存到本地。</li>
-    <li>网盘里同名的字幕换了文件，下次扫描后重新下载。</li>
+    <li>分享直连的影片不会批量下载，播放时选用过的字幕才存下来。</li>
+    <li>网盘里同名的字幕换了文件，下次扫描后重新下载。手动删掉的字幕，下次选用时会重新下载；AI 生成的字幕删掉后不再列出，可以重新生成。</li>
+    <li>本地影片旁边的字幕直接读取原文件，不另存。</li>
   </ul>
 
   <h2 id="players-codec">编码兼容</h2>
@@ -603,7 +605,7 @@
     <li>判断语言时会读取字幕内容，没有在文件名里标明语言、或只标了「中文」的字幕也能分清简繁。</li>
     <li>转存、分享和本地入库的作品都适用。外挂字幕只下载一次（几十 KB）。内封字幕按 MKV 的文件索引（Cues）只读字幕所在的片段，同一时间只读一部视频，不会把视频再下载一遍；没有文件索引的 MKV 无法单独读取字幕。</li>
     <li>生成的字幕名为 <span class="ui">简体中文（AI）</span> 或 <span class="ui">简体中文（繁转简）</span>，设为默认字幕，影院和 Emby / Jellyfin 客户端都能选用。</li>
-    <li>在 <a href="#settings">系统与凭据库</a> 打开了 <span class="ui">整理时自动生成 STRM 与元数据</span> 和其中的 <span class="ui">伴生字幕</span> 时，还会在 <code>.strm</code> 旁边写一份 <code>{视频名}.zh-CN.srt</code>（ASS 字幕为 <code>.ass</code>），供自己扫描 STRM 目录的媒体服务器使用；删除视频时一并删除。</li>
+    <li>生成的字幕存在 <code>.strm</code> 旁边，例如 <code>{视频名}.zh-CN.srt</code>（ASS 字幕为 <code>.ass</code>），自己扫描 STRM 目录的媒体服务器也能用；本地影片则存在视频旁边。删除视频时一并删除。</li>
     <li>ASS/SSA 字幕保留原有的样式和位置，只替换台词；SRT 和 WebVTT 输出为 SRT。重复的台词只翻译一次。</li>
     <li>翻译分批进行，每完成一批就保存。中途失败（模型接口出错、额度用完、服务重启）后再点一次 <span class="ui">补齐简中字幕</span>，会从断开的地方接着翻，已翻过的台词不再计费。换了模型或翻译设置则重新翻译。</li>
     <li>模型偶尔漏翻几句时，只把漏掉的那几句再请求一次。</li>
@@ -1152,7 +1154,7 @@
     <tr><th>分组</th><th>内容</th></tr>
     <tr><td><span class="ui">版本</span></td><td>当前版本、最新版本，检查更新与 <a href="#update-console">一键更新</a>、<a href="#settings-restart">重启服务</a></td></tr>
     <tr><td><span class="ui">网页播放转码</span></td><td>启用转码、硬件加速、同时转码的数量、外网转码前是否先确认、转码缓存的上限和保留时间，见 <a href="#players-transcode">网页播放转码</a></td></tr>
-    <tr><td><span class="ui">存储与 STRM</span></td><td>STRM 目录、STRM 访问地址、图片缓存、本地媒体目录；入库后是否把<a href="#players-subtitles">外挂字幕</a>下载到本地；整理时是否生成 <code>.strm</code>、<code>.nfo</code>、伴生字幕、海报与剧照</td></tr>
+    <tr><td><span class="ui">存储与 STRM</span></td><td>STRM 目录、STRM 访问地址、图片缓存、本地媒体目录；整理时是否生成 <code>.strm</code>、<code>.nfo</code>、<a href="#players-subtitles">伴生字幕</a>、海报与剧照；为已入库的影片下载字幕</td></tr>
     <tr><td><span class="ui">网络代理</span></td><td>见 <a href="#connect-proxy">网络代理</a></td></tr>
     <tr><td><span class="ui">TMDb 刮削</span></td><td>密钥、元数据语言、API 地址、图片 CDN</td></tr>
     <tr><td><span class="ui">烂番茄评分</span></td><td>见 <a href="#connect-ratings">IMDb 与烂番茄评分</a></td></tr>

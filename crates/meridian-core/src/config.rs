@@ -38,10 +38,6 @@ pub struct AppConfig {
     pub cookie_secure: bool,
 }
 
-const fn default_true() -> bool {
-    true
-}
-
 /// Persisted storage root paths and optional external player projection flags (`DOC-06` & `DOC-08`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[allow(clippy::struct_excessive_bools)]
@@ -54,9 +50,6 @@ pub struct StoragePathsConfig {
     pub export_nfo: bool,
     pub export_subtitles: bool,
     pub export_artwork: bool,
-    /// Fetch the subtitles of newly organized drive videos right away instead of on first use.
-    #[serde(default = "default_true")]
-    pub download_subtitles: bool,
     /// Address that `.strm` play URLs point at, as seen by the media server or player reading them
     /// (e.g. `http://192.168.1.10:8080`). Empty keeps the loopback default.
     #[serde(default)]
@@ -84,7 +77,6 @@ impl StoragePathsConfig {
             export_nfo: true,
             export_subtitles: true,
             export_artwork: false,
-            download_subtitles: true,
             strm_base_url: String::new(),
         }
     }
@@ -373,7 +365,6 @@ mod tests {
         });
         let cfg: StoragePathsConfig = serde_json::from_value(raw).expect("legacy config parses");
         assert_eq!(cfg.strm_root_dir, "/strm");
-        assert!(cfg.download_subtitles);
         assert_eq!(cfg.strm_origin(8080), "http://127.0.0.1:8080");
     }
 

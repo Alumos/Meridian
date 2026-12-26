@@ -4486,6 +4486,7 @@ mod tests {
             local_path: None,
             fetched_at: None,
             fetch_error: None,
+            generated: false,
         }
     }
 

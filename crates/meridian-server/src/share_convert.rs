@@ -237,8 +237,7 @@ async fn run_batch(
             {
                 Ok(()) => {
                     report.converted += 1;
-                    let path = file.local_or_strm_path.into();
-                    (state.media_pipeline).queue_subtitles(file.media_file_id, path, false);
+                    (state.media_pipeline).queue_subtitles(file.media_file_id, false);
                 }
                 Err(err) => report.failed.push(format!("{}：{err}", file.node_name)),
             }
@@ -390,7 +389,7 @@ async fn cache_subtitles(state: &AppState, media_file_id: Uuid) {
         return;
     };
     for sub in subs.iter().filter(|s| s.fetched_at.is_none()) {
-        if let Err(err) = state.media_pipeline.subtitle_text(&file, sub).await {
+        if let Err(err) = state.media_pipeline.save_subtitle(&file, sub).await {
             tracing::warn!(subtitle_id = %sub.id, %err, "share convert: caching subtitle failed");
         }
     }

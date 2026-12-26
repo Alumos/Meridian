@@ -2589,9 +2589,11 @@ impl MediaRepo {
         Ok(rows)
     }
 
-    /// Lists all active cloud-backed `media_files` joined with metadata and library paths for STRM export backfill.
+    /// Lists all active cloud-backed `media_files`, or the one asked for, joined with metadata and
+    /// library paths for STRM export backfill.
     pub async fn list_cloud_media_files_for_strm(
         pool: &PgPool,
+        media_file_id: Option<Uuid>,
     ) -> Result<Vec<CloudMediaFileForStrm>, DbError> {
         let rows = sqlx::query_as::<_, CloudMediaFileForStrm>(
             r"
@@ -2625,11 +2627,12 @@ impl MediaRepo {
             LEFT JOIN storage_nodes sn ON sn.id = mf.storage_node_id
             LEFT JOIN libraries l ON l.id = mi.library_id
             LEFT JOIN media_episodes me ON me.id = mf.episode_id
-            WHERE mf.is_current = TRUE
-              AND mf.storage_node_id IS NOT NULL
+            WHERE mf.storage_node_id IS NOT NULL
+              AND CASE WHEN $1::uuid IS NULL THEN mf.is_current ELSE mf.id = $1 END
             ORDER BY mf.created_at ASC
             ",
         )
+        .bind(media_file_id)
         .fetch_all(pool)
         .await?;
         Ok(rows)

@@ -273,7 +273,6 @@ export interface StoragePathsConfig {
   export_nfo: boolean
   export_subtitles: boolean
   export_artwork: boolean
-  download_subtitles: boolean
   strm_base_url: string
 }
 

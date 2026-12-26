@@ -365,11 +365,6 @@ export function SettingsPage({ user }: { user: SessionUserInfo }) {
                   className="mrd-input mrd-input-sm font-mono"
                 />
               </SettingRow>
-              <SwitchRow
-                label="入库后下载字幕到本地"
-                checked={pathsDraft.download_subtitles}
-                onChange={(v) => updateDraftField('download_subtitles', v)}
-              />
               <SettingRow label="已入库影片的字幕">
                 <Button
                   disabled={downloadSubtitlesMutation.isPending}

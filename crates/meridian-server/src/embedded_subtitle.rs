@@ -552,7 +552,7 @@ impl<'a> RangeReader<'a> {
                 Ok(resp) => return Err(format!("115 返回 {}，无法按范围读取", resp.status())),
                 Err(err) => format!(
                     "读取视频失败：{}",
-                    crate::routes::network::error_chain(&err.without_url())
+                    meridian_core::outbound::error_chain(&err.without_url())
                 ),
             };
             if attempt >= 3 {

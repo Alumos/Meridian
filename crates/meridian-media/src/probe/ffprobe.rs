@@ -22,11 +22,14 @@ use crate::error::MediaError;
 use super::disc::{DISC_FORMAT_LONG_NAME, DiscError, probe_disc};
 use super::native::probe_native;
 use super::reader::{AsyncRangeReader, DISC_BUDGET, UPSTREAM_DENIED};
+use super::single_line::SingleLine;
 
 const NATIVE_TIMEOUT: Duration = Duration::from_secs(15);
 /// Whole budget for reading a disc image's structures; there is no `ffprobe` fallback.
 const DISC_TIMEOUT: Duration = Duration::from_secs(20);
 const PROBE_HARD_TIMEOUT: Duration = Duration::from_secs(25);
+/// Remote files get longer: giving up on a slow connection only costs another link.
+const REMOTE_HARD_TIMEOUT: Duration = Duration::from_mins(1);
 const PROBE_MAX_CONCURRENCY: usize = 3;
 /// Pause before probing again through a new 115 link.
 const LINK_RETRY_DELAY: Duration = Duration::from_secs(2);
@@ -43,6 +46,17 @@ pub struct MediaProbeResult {
     pub streams: Vec<NewMediaStreamInput>,
     pub chapters: Vec<Value>,
     pub spec_patch: Value,
+}
+
+/// Where the 115 direct link for a probe comes from.
+#[derive(Debug, Clone, Copy)]
+pub enum ProbeLink<'a> {
+    /// Ask 115, and once more if the CDN turns the first link down.
+    Retry,
+    /// Ask 115 once; the caller paces and repeats. `fresh` skips a cached link.
+    Once { fresh: bool },
+    /// Use a link that was just resolved, such as the one playback got.
+    Given { url: &'a str, user_agent: &'a str },
 }
 
 /// Concurrency-bounded `ffprobe` runner shared across background workers and manual API calls.
@@ -101,12 +115,11 @@ impl MediaProbeRunner {
         local_fs: &LocalFsService,
         file: &MediaFileRecord,
     ) -> Result<MediaProbeResult, MediaError> {
-        self.probe_media_file_with_link(pool, storage_pool, local_fs, file, None)
+        self.probe_media_file_with_link(pool, storage_pool, local_fs, file, ProbeLink::Retry)
             .await
     }
 
-    /// Same as [`Self::probe_media_file`]; a 115 file uses `link` (`url`, pinned `User-Agent`)
-    /// when given, such as the direct link playback just resolved, instead of requesting one.
+    /// Same as [`Self::probe_media_file`], with `link` saying how a 115 file gets its direct link.
     #[allow(clippy::too_many_lines)]
     pub async fn probe_media_file_with_link(
         &self,
@@ -114,7 +127,7 @@ impl MediaProbeRunner {
         storage_pool: &StoragePool,
         local_fs: &LocalFsService,
         file: &MediaFileRecord,
-        link: Option<(&str, &str)>,
+        link: ProbeLink<'_>,
     ) -> Result<MediaProbeResult, MediaError> {
         let size_i64 = file.size_bytes.max(0);
         if let Some(ref sha1) = file.sha1
@@ -138,21 +151,22 @@ impl MediaProbeRunner {
         let raw_json = if let Some(local_path) = resolve_local_candidate(local_fs, file) {
             self.probe_input(&local_path, source_name, size_i64, None)
                 .await?
-        } else if let Some((url, user_agent)) = link {
+        } else if let ProbeLink::Given { url, user_agent } = link {
             self.probe_input(url, source_name, size_i64, Some(user_agent))
                 .await?
         } else if let Some(node) = file.storage_node_id.map(|_| node.as_ref()) {
             let node = node.ok_or_else(|| {
                 MediaError::SafetyBlocked("关联的 115 存储节点已不存在，无法探测".to_owned())
             })?;
-            let direct = resolve_node_link(storage_pool, node, false).await?;
+            let fresh = matches!(link, ProbeLink::Once { fresh: true });
+            let direct = resolve_node_link(storage_pool, node, fresh).await?;
             match self
                 .probe_input(&direct.url, source_name, size_i64, Some(&direct.user_agent))
                 .await
             {
                 // The CDN node behind a (cached) link sometimes resets or refuses connections;
                 // a new link usually lands on a healthy one, as playback already relies on.
-                Err(err) if err.is_transient_link_error() => {
+                Err(err) if matches!(link, ProbeLink::Retry) && err.is_transient_link_error() => {
                     tracing::info!(file = %source_name, error = %err, "probe link failed, retrying with a new link");
                     tokio::time::sleep(LINK_RETRY_DELAY).await;
                     let direct = resolve_node_link(storage_pool, node, true).await?;
@@ -205,7 +219,19 @@ impl MediaProbeRunner {
                 Err(reason) => tracing::debug!(reason, "native probe fell back to ffprobe"),
             }
         }
-        self.run_ffprobe_json(input, pinned_user_agent).await
+        let Some(user_agent) = pinned_user_agent else {
+            return self.run_ffprobe_json(input, PROBE_HARD_TIMEOUT).await;
+        };
+        let line = SingleLine::open(input, user_agent).await?;
+        let result = self
+            .run_ffprobe_json(line.address(), REMOTE_HARD_TIMEOUT)
+            .await;
+        match (result, line.error()) {
+            (Err(MediaError::FfprobeFailed(_)), Some(reason)) => {
+                Err(MediaError::FfprobeFailed(reason))
+            }
+            (result, _) => result,
+        }
     }
 
     /// Reads a Blu-ray image's playlists and clip info in Rust; `ffprobe` cannot open one.
@@ -254,12 +280,8 @@ impl MediaProbeRunner {
         }
     }
 
-    /// Runs `ffprobe` inside the global `MediaProbe(2)` concurrency slot with strict 25s timeout.
-    pub async fn run_ffprobe_json(
-        &self,
-        input: &str,
-        pinned_user_agent: Option<&str>,
-    ) -> Result<Value, MediaError> {
+    /// Runs `ffprobe` on a local path or loopback address inside the global concurrency slot.
+    async fn run_ffprobe_json(&self, input: &str, timeout: Duration) -> Result<Value, MediaError> {
         let _permit = self
             .slots
             .acquire()
@@ -278,19 +300,6 @@ impl MediaProbeRunner {
             .arg("10000000")
             .arg("-analyzeduration")
             .arg("10000000");
-
-        if input.starts_with("http://") || input.starts_with("https://") {
-            cmd.arg("-rw_timeout")
-                .arg("15000000")
-                .arg("-reconnect")
-                .arg("1")
-                .arg("-reconnect_streamed")
-                .arg("1")
-                .arg("-reconnect_delay_max")
-                .arg("2")
-                .arg("-user_agent")
-                .arg(pinned_user_agent.unwrap_or(PROBE_USER_AGENT));
-        }
 
         cmd.arg("-i")
             .arg(input)
@@ -334,22 +343,22 @@ impl MediaProbeRunner {
             Ok::<_, std::io::Error>((status, out_buf, err_buf))
         };
 
-        let (status, out_buf, err_buf) =
-            match tokio::time::timeout(PROBE_HARD_TIMEOUT, read_and_wait).await {
-                Ok(Ok(res)) => res,
-                Ok(Err(err)) => {
-                    return Err(MediaError::FfprobeFailed(format!(
-                        "等待 ffprobe 失败: {err}"
-                    )));
-                }
-                Err(_) => {
-                    let _ = child.kill().await;
-                    let _ = child.wait().await;
-                    return Err(MediaError::FfprobeFailed(
-                        "ffprobe 探测超过 25 秒硬超时，已强制终止子进程".to_owned(),
-                    ));
-                }
-            };
+        let (status, out_buf, err_buf) = match tokio::time::timeout(timeout, read_and_wait).await {
+            Ok(Ok(res)) => res,
+            Ok(Err(err)) => {
+                return Err(MediaError::FfprobeFailed(format!(
+                    "等待 ffprobe 失败: {err}"
+                )));
+            }
+            Err(_) => {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                return Err(MediaError::FfprobeFailed(format!(
+                    "ffprobe 探测超过 {} 秒硬超时，已强制终止子进程",
+                    timeout.as_secs()
+                )));
+            }
+        };
 
         if !status.success() {
             let err_text = String::from_utf8_lossy(&err_buf);
@@ -1065,7 +1074,7 @@ mod tests {
         };
         assert!(!runner.is_available().await);
         let err = runner
-            .run_ffprobe_json("/tmp/nonexistent.mkv", None)
+            .run_ffprobe_json("/tmp/nonexistent.mkv", PROBE_HARD_TIMEOUT)
             .await
             .expect_err("missing ffprobe must degrade cleanly");
         assert!(matches!(err, MediaError::FfprobeNotFound));

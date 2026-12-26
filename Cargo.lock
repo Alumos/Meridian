@@ -2065,11 +2065,13 @@ version = "0.1.0"
 dependencies = [
  "arc-swap",
  "async-trait",
+ "axum",
  "base64 0.22.1",
  "bytes",
  "encoding_rs",
  "fancy-regex",
  "flate2",
+ "futures-util",
  "hex",
  "image",
  "meridian-core",

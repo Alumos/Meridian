@@ -28,6 +28,7 @@ pub mod plugin_hooks;
 pub mod plugin_market;
 pub mod plugin_schedule;
 pub mod plugin_theme;
+mod probe_queue;
 pub mod probe_service;
 pub mod rapid_ingest;
 pub mod ratings;
@@ -424,8 +425,8 @@ fn media_routes() -> Router<AppState> {
                 .put(routes::media::update_media_probe_settings),
         )
         .route(
-            "/settings/media-probe/retry-failed",
-            post(routes::media::retry_failed_probes),
+            "/settings/media-probe/probe-all",
+            post(routes::media::probe_all_media),
         )
         .route(
             "/settings/ai-recognition",

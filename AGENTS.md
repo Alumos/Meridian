@@ -32,6 +32,8 @@
 - 数据清理（系统体检页，`meridian-db/src/cleanup.rs`、`meridian-server/src/database_cleanup.rs`）只由管理员手动触发，不能加进默认工作流。每类只有一条判定，统计和删除共用；任务走 `MAIN_LANE`，和扫描、整理不会同时跑。新增引用图片、`storage_nodes` 或 `media_files` 的字段时，要同时加进对应判定和测试 `cleanup_removes_leftovers_and_nothing_in_use`（空库，`MERIDIAN_CLEANUP_TEST_DATABASE_URL`），否则会删掉在用的数据。与库内影片 SHA-1 相同的节点不能删，换号播放靠它。
 - 批量下载只有两个入口：新入库（「伴生字幕」开关，默认开）和管理员手动点「下载到本地」（`POST /api/v1/media/download-subtitles`，不看开关）。每条停 2 秒，连续失败 5 条就停；分享直连的不批量下载，每条都要申请一次分享直链。「STRM 补写」默认每天运行，只能移动已下载的字幕，不能触发下载或搬数据库正文，否则所有用户都会自动跑全库。下载任务走单独的 `TRICKLE_LANE`，不堵 AI 字幕和秒传。
 - 扫描按大小和网盘文件 ID 判断同名字幕是否换过，换过就重新下载，`origin = 'generated'` 的不动。写出的路径要记进整理日志的 `generated_local_paths`，撤销和删除靠它清理。
+- 批量探测只走 `probe_queue.rs`：全进程共用一个 `LinkGate`，同一时间只探测一个文件，间隔从上一个结束后算起（默认 5 秒，最短 3 秒），不要再加并发。115 CDN 会随机重置连接，这不是风控：失败的文件排到最后，隔 1、2、5 分钟换新直链重试，连续断开就暂停；接口明确报限流或风控才立即停止。任务走单独的 `PROBE_LANE`，等待时不堵扫描。
+- ffprobe 不直接读网盘：`probe/single_line.rs` 在本机回环上给它供数，自己用一条长连接按小段顺序取，每段读完整，断线只重连一次。直接把直链交给 ffprobe 时，它每次跳转都会新开连接，和旧连接重叠，115 会重置。
 - 转码器回环拉 115 时不跟随 302，由 `transcode/relay.rs` 转发：同一文件只保留一条上游连接，新请求先结束旧的。ffmpeg 拖动时先开新连接再关旧连接，115 会重置同一直链上并行的读取。
 - 网页影院的内封文字字幕由 `embedded_subtitle.rs` 按 MKV 的 Cues 逐句读，从播放位置开始，同一文件同时只读一条轨，读完存到 `<图片缓存目录>/subtitles/`。没读完时应答带 `X-Subtitle-Pending: 1`，前端（`subtitleTrack.ts`）隔几秒重取。读取用的 UA 必须和转码器的 `PROBE_USER_AGENT` 不同，否则两边会读到同一条直链。
 - 网页播放器界面用 ArtPlayer（`frontend/src/lib/artPlayer.ts`，播放时才加载）。字幕走浏览器原生字幕轨（`subtitleTrack.ts`），保留 ASS 的位置和样式；弹幕由 `DanmakuLayer.tsx` 画在 canvas 上，官方弹幕插件只提供开关和设置面板，不要把弹幕列表传给它：它每次都遍历全部弹幕，几万条时会卡。传给 ArtPlayer 的文字会当 HTML 插入，来自文件的名称必须先转义（`playerMenus.ts` 的 `escape`）。

@@ -33,7 +33,7 @@ pub use organizer::{
     OrganizeScanRequest, ParsePreviewResult, ScanSourceMode, StrmSyncReport, TaskProgress,
 };
 pub use pinyin_util::to_search_pinyin;
-pub use probe::{MediaProbeResult, MediaProbeRunner, parse_ffprobe_json};
+pub use probe::{MediaProbeResult, MediaProbeRunner, ProbeLink, parse_ffprobe_json};
 pub use quality::{
     DedupEntry, DedupExecItem, DedupGroup, DedupKeep, DedupOrigin, DedupPlan, MAX_PRECHECK_ITEMS,
     PrecheckCandidate, PrecheckMatch, PrecheckResult, WashingRecomputeReport, release_names_title,

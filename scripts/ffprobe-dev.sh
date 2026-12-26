@@ -16,4 +16,10 @@ for dir in "${roots[@]}"; do
   mounts+=(-v "$dir:$dir:ro")
 done
 
-exec docker run --rm --pull never --network bridge ${mounts[@]+"${mounts[@]}"} "$image" "$@"
+# The server hands remote files over on its own loopback address, which the container cannot see.
+args=()
+for arg in "$@"; do
+  args+=("${arg/#http:\/\/127.0.0.1:/http://host.docker.internal:}")
+done
+
+exec docker run --rm --pull never --network bridge ${mounts[@]+"${mounts[@]}"} "$image" "${args[@]}"

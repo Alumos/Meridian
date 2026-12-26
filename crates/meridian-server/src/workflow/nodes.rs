@@ -23,7 +23,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::probe_service::{
-    PROBE_MAX_FILES, PROBE_MAX_INTERVAL_SECS, PROBE_MAX_WORKERS, PROBE_MIN_INTERVAL_SECS,
+    PROBE_DEFAULT_INTERVAL_SECS, PROBE_MAX_FILES, PROBE_MAX_INTERVAL_SECS, PROBE_MIN_INTERVAL_SECS,
     ProbeLogKind, ProbeRunOptions, enqueue_post_ingest_probe_if_enabled, load_settings,
     run_probe_batch,
 };
@@ -237,7 +237,7 @@ impl BuiltinNode {
             Kind::ProbeBackfill => (
                 "media.probe_backfill",
                 "补全媒体信息",
-                "为还没探测过的电影和剧集读取编码、分辨率、音轨、字幕等信息，包括分享入库的文件。向 115 申请直链时统一限速；遇到限流或风控立即停止，剩下的下次继续。",
+                "为还没探测过的电影和剧集读取编码、分辨率、音轨、字幕等信息，包括分享入库的文件。每次只探测一个文件，两个文件之间留间隔；115 CDN 断开连接时会等几分钟再试，遇到限流或风控立即停止，剩下的下次继续。",
                 C::Media,
                 R::MediaProbe,
             ),
@@ -377,10 +377,9 @@ fn node_fields(kind: Kind) -> Value {
             { "key": "include_shares", "label": "包含分享入库影片", "kind": "toggle", "default": true },
             { "key": "max_files", "label": "每次最多探测", "kind": "number", "default": 100,
               "min": 1, "max": PROBE_MAX_FILES, "unit": "个" },
-            { "key": "workers", "label": "并发", "kind": "number", "default": 1,
-              "min": 1, "max": PROBE_MAX_WORKERS, "unit": "个" },
-            { "key": "interval_secs", "label": "直链间隔", "kind": "number", "default": 1,
-              "min": PROBE_MIN_INTERVAL_SECS, "max": PROBE_MAX_INTERVAL_SECS, "step": 0.5,
+            { "key": "interval_secs", "label": "间隔", "kind": "number",
+              "default": PROBE_DEFAULT_INTERVAL_SECS,
+              "min": PROBE_MIN_INTERVAL_SECS, "max": PROBE_MAX_INTERVAL_SECS, "step": 1,
               "unit": "秒" }
         ]),
         _ => json!([]),
@@ -493,17 +492,11 @@ impl NodeExecutor for BuiltinNode {
                 if !(1..=PROBE_MAX_FILES).contains(&u64_field(config, "max_files", 100)) {
                     return Err(format!("每次最多探测的数量需在 1–{PROBE_MAX_FILES} 之间"));
                 }
-                if !(1..=PROBE_MAX_WORKERS).contains(&u64_field(config, "workers", 1)) {
-                    return Err(format!("并发需在 1–{PROBE_MAX_WORKERS} 之间"));
-                }
-                if !(PROBE_MIN_INTERVAL_SECS..=PROBE_MAX_INTERVAL_SECS).contains(&f64_field(
-                    config,
-                    "interval_secs",
-                    1.0,
-                )) {
-                    return Err(format!(
-                        "直链间隔需在 {PROBE_MIN_INTERVAL_SECS}–{PROBE_MAX_INTERVAL_SECS} 秒之间"
-                    ));
+                // Older workflows hold less than the minimum; running them raises it.
+                if f64_field(config, "interval_secs", PROBE_DEFAULT_INTERVAL_SECS)
+                    > PROBE_MAX_INTERVAL_SECS
+                {
+                    return Err(format!("间隔不能超过 {PROBE_MAX_INTERVAL_SECS} 秒"));
                 }
                 Ok(())
             }
@@ -606,9 +599,7 @@ impl BuiltinNode {
         let defaults = load_settings(pool).await.unwrap_or_default();
         let max_files =
             u64_field(config, "max_files", defaults.backfill_max_files).clamp(1, PROBE_MAX_FILES);
-        let workers = u64_field(config, "workers", defaults.workers).clamp(1, PROBE_MAX_WORKERS);
-        let interval = f64_field(config, "interval_secs", defaults.interval_secs)
-            .clamp(PROBE_MIN_INTERVAL_SECS, PROBE_MAX_INTERVAL_SECS);
+        let interval = f64_field(config, "interval_secs", defaults.interval_secs);
         let include_shares = config
             .get("include_shares")
             .and_then(Value::as_bool)
@@ -630,7 +621,6 @@ impl BuiltinNode {
             pending,
             ProbeRunOptions {
                 max_files: Some(usize::try_from(max_files).unwrap_or(usize::MAX)),
-                workers,
                 interval_secs: interval,
                 include_shares,
             },

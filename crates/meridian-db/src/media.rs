@@ -1990,9 +1990,9 @@ impl MediaRepo {
         Ok(stats)
     }
 
-    /// Puts every failed current file back in the probe queue and returns how many.
-    pub async fn requeue_failed_probes(pool: &PgPool) -> Result<u64, DbError> {
-        let done = sqlx::query(
+    /// Puts every failed current file back in the probe queue.
+    pub async fn requeue_failed_probes(pool: &PgPool) -> Result<(), DbError> {
+        sqlx::query(
             r"
             UPDATE media_files SET probe_status = 'pending', updated_at = now()
             WHERE probe_status = 'failed' AND is_current
@@ -2000,7 +2000,7 @@ impl MediaRepo {
         )
         .execute(pool)
         .await?;
-        Ok(done.rows_affected())
+        Ok(())
     }
 
     /// Marks `probe_status = 'failed'` when probing could not finish cleanly.

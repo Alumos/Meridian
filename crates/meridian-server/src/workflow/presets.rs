@@ -204,24 +204,28 @@ fn presets() -> Vec<Preset> {
         Preset {
             slug: "system.media-info",
             name: "补全媒体信息",
-            description: "每天为还没探测过的电影和剧集读取编码、分辨率、音轨和字幕信息，也包含有效的分享入库文件。遇到 115 限流或风控立即停止，剩下的下次继续。",
+            description: "每天为还没探测过的电影和剧集读取编码、分辨率、音轨和字幕信息，也包含有效的分享入库文件。115 CDN 断开连接时会等几分钟再试；遇到限流或风控立即停止，剩下的下次继续。",
             enabled: false,
             graph: chain(
                 &daily("04:00"),
                 &[(
                     "media.probe_backfill",
                     "补全媒体信息",
-                    json!({ "max_files": 100, "workers": 1, "interval_secs": 1 }),
+                    json!({ "max_files": 100, "interval_secs": 5 }),
                 )],
             ),
-            previous: vec![chain(
-                &daily("03:00"),
-                &[(
-                    "media.probe_backfill",
-                    "补全媒体信息",
-                    json!({ "max_files": 100, "workers": 1, "interval_secs": 1 }),
-                )],
-            )],
+            previous: ["03:00", "04:00"]
+                .map(|at| {
+                    chain(
+                        &daily(at),
+                        &[(
+                            "media.probe_backfill",
+                            "补全媒体信息",
+                            json!({ "max_files": 100, "workers": 1, "interval_secs": 1 }),
+                        )],
+                    )
+                })
+                .into(),
         },
         Preset {
             slug: SLUG_LOGO_BACKFILL,

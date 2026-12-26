@@ -144,7 +144,7 @@ async fn connect_upstream(
                 (reason.clone(), format!("连接网盘失败：{reason}"))
             }
             Ok(Err(err)) => {
-                let reason = crate::routes::network::error_chain(&err.without_url());
+                let reason = meridian_core::outbound::error_chain(&err.without_url());
                 (reason.clone(), format!("连接网盘失败：{reason}"))
             }
             Err(_) => ("timeout".to_owned(), "连接网盘超时".to_owned()),
@@ -194,7 +194,7 @@ fn pump(
                         }
                     }
                     Some(Err(err)) => {
-                        let reason = crate::routes::network::error_chain(&err.without_url());
+                        let reason = meridian_core::outbound::error_chain(&err.without_url());
                         let _ = tx.try_send(Err(std::io::Error::other(reason)));
                         break;
                     }

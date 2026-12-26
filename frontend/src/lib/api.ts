@@ -1181,7 +1181,6 @@ export function testScraperConnection() {
 
 export interface MediaProbeSettings {
   backfill_max_files: number
-  workers: number
   interval_secs: number
   include_shares: boolean
   auto_probe_on_ingest: boolean
@@ -1205,8 +1204,8 @@ export function fetchMediaProbeSettings() {
   return request<MediaProbeSettingsResponse>('/api/v1/settings/media-probe')
 }
 
-export function retryFailedProbes() {
-  return postJson<{ requeued: number }>('/api/v1/settings/media-probe/retry-failed')
+export function probeAllMedia() {
+  return postJson<OutboxJobRecord>('/api/v1/settings/media-probe/probe-all')
 }
 
 export function updateMediaProbeSettings(payload: MediaProbeSettings) {

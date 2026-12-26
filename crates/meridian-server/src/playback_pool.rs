@@ -17,6 +17,7 @@ use meridian_db::{
     MediaRepo, PlayableFileInfo, PlaybackRepo, ShareCheckResult, ShareRepo, StorageAccountSummary,
     StorageAndLibraryRepo, SystemSettingsRepo, parse_share_node_file_id,
 };
+use meridian_media::ProbeLink;
 use meridian_storage::{
     PoolCandidateStats, ShareStatus, StorageError, estimate_served_bytes, owner_affinity,
     rank_candidates,
@@ -76,7 +77,10 @@ fn probe_after_playback(state: &AppState, file: &PlayableFileInfo, url: &str, us
                     &state.storage_pool,
                     &state.local_fs,
                     &record,
-                    Some((&url, &user_agent)),
+                    ProbeLink::Given {
+                        url: &url,
+                        user_agent: &user_agent,
+                    },
                 )
                 .await
             {
@@ -885,8 +889,10 @@ pub async fn run_speedtest(
 
 fn speedtest_error(err: &reqwest::Error, request_id: &str) -> ApiError {
     // The causes only: the outer message carries the signed link.
-    let error = std::error::Error::source(err)
-        .map_or_else(|| "unknown".to_owned(), crate::routes::network::error_chain);
+    let error = std::error::Error::source(err).map_or_else(
+        || "unknown".to_owned(),
+        meridian_core::outbound::error_chain,
+    );
     tracing::warn!(%error, "speedtest download failed");
     ApiError::new(
         StatusCode::BAD_GATEWAY,

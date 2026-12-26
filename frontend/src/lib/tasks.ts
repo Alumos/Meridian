@@ -17,7 +17,7 @@ export const activeDownloadsKey = ['tasks', 'active-downloads']
 
 export const TOPIC_LABELS: Record<string, string> = {
   'media.scan': '扫描与整理',
-  'media.probe_batch': '新入库媒体探测',
+  'media.probe_batch': '媒体探测',
   'media.sync_strm': '补写 STRM',
   'library.convert': '分享转存',
   'library.delete': '删除影视资源',
@@ -73,6 +73,9 @@ export function useTaskEvents() {
           if (job.status === 'succeeded') void queryClient.invalidateQueries({ queryKey: ['cinema', 'home'] })
           if (job.topic === 'system.database_cleanup' && ['succeeded', 'dead_letter', 'cancelled'].includes(job.status)) {
             void queryClient.invalidateQueries({ queryKey: ['database-cleanup'] })
+          }
+          if (job.topic === 'media.probe_batch') {
+            void queryClient.invalidateQueries({ queryKey: ['settings', 'media-probe'] })
           }
           if (job.topic === 'library.delete' && ['succeeded', 'dead_letter', 'cancelled'].includes(job.status)) {
             void queryClient.invalidateQueries({ queryKey: ['library-preview'] })

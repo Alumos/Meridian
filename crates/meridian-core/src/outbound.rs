@@ -147,6 +147,22 @@ pub fn shared_default_client() -> Result<Client, reqwest::Error> {
     Ok(client)
 }
 
+/// Joins an error with its sources so the console shows the actual cause (refused, 407…).
+#[must_use]
+pub fn error_chain(err: &dyn std::error::Error) -> String {
+    let mut text = err.to_string();
+    let mut source = err.source();
+    while let Some(cause) = source {
+        let part = cause.to_string();
+        if !text.contains(&part) {
+            text.push('：');
+            text.push_str(&part);
+        }
+        source = cause.source();
+    }
+    text
+}
+
 /// Whether `target` must bypass the proxy (loopback, LAN, single-label docker names).
 #[must_use]
 pub fn is_direct(target: &Url) -> bool {

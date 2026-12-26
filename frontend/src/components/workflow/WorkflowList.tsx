@@ -8,16 +8,18 @@ import {
   createWorkflow,
   fetchMediaProbeSettings,
   fetchWorkflows,
-  retryFailedProbes,
+  probeAllMedia,
   runWorkflow,
   setWorkflowEnabled,
   subscribeServerEvents,
   updateMediaProbeSettings,
   type MediaProbeSettings,
   type MediaProbeSettingsResponse,
+  type OutboxJobRecord,
   type WorkflowView,
 } from '../../lib/api'
 import { errorText, formatTime } from '../../lib/format'
+import { useActiveTasks, useTaskEvents } from '../../lib/tasks'
 import { RUN_STATUS_META } from './graph'
 import { WorkflowProgress } from '../../pages/TasksPage'
 
@@ -75,13 +77,15 @@ export function WorkflowList() {
     onError,
   })
   const runMutation = useMutation({ mutationFn: (id: string) => runWorkflow(id), onSuccess: refresh, onError })
-  const retryProbesMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await retryFailedProbes()
-      await runWorkflow(id)
-    },
+  useTaskEvents()
+  const probeAllJob = useActiveTasks().jobs.data?.jobs.find(
+    (job) => job.topic === 'media.probe_batch' && job.payload?.all === true && !job.restart_hold,
+  )
+  const probeAllMutation = useMutation({
+    mutationFn: probeAllMedia,
     onSuccess: () => {
-      refresh()
+      setError(null)
+      void queryClient.invalidateQueries({ queryKey: ['tasks', 'active'] })
       void queryClient.invalidateQueries({ queryKey: ['settings', 'media-probe'] })
     },
     onError,
@@ -145,7 +149,9 @@ export function WorkflowList() {
                   onOpen={() => void navigate({ to: '/automation/workflows/$id', params: { id: wf.id } })}
                   onToggle={(enabled) => enabledMutation.mutate({ id: wf.id, enabled })}
                   onRun={() => runMutation.mutate(wf.id)}
-                  onRetryFailed={isMediaInfo ? () => retryProbesMutation.mutate(wf.id) : undefined}
+                  probeAllJob={isMediaInfo ? probeAllJob : undefined}
+                  probeAllBusy={probeAllMutation.isPending}
+                  onProbeAll={isMediaInfo ? () => probeAllMutation.mutate() : undefined}
                 />
                 {isMediaInfo && (
                   <PostIngestProbeCard
@@ -179,18 +185,23 @@ function WorkflowCard({
   onOpen,
   onToggle,
   onRun,
-  onRetryFailed,
+  probeAllJob,
+  probeAllBusy,
+  onProbeAll,
 }: {
   wf: WorkflowView
   probeData?: MediaProbeSettingsResponse
   onOpen: () => void
   onToggle: (enabled: boolean) => void
   onRun: () => void
-  onRetryFailed?: () => void
+  probeAllJob?: OutboxJobRecord
+  probeAllBusy?: boolean
+  onProbeAll?: () => void
 }) {
   const run = wf.last_run
   const meta = run ? RUN_STATUS_META[run.status] : null
   const running = run?.status === 'pending' || run?.status === 'running'
+  const missing = probeData ? probeData.stats.pending_total + probeData.stats.failed_total : 0
   return (
     <div
       role="link"
@@ -217,8 +228,7 @@ function WorkflowCard({
       {probeData && (
         <div className="space-y-0.5 text-[11px] leading-relaxed" style={{ color: 'var(--mrd-text-secondary)' }}>
           <p>
-            每次最多 {probeData.settings.backfill_max_files} 个 · {probeData.settings.workers} 并发 ·{' '}
-            {probeData.settings.interval_secs}s 间隔
+            每次最多 {probeData.settings.backfill_max_files} 个 · 间隔 {probeData.settings.interval_secs} 秒
           </p>
           <p style={{ color: 'var(--mrd-text-tertiary)' }}>
             已探测 {probeData.stats.probed_total.toLocaleString()} · 待探测{' '}
@@ -226,26 +236,13 @@ function WorkflowCard({
             {probeData.stats.pending_shares > 0
               ? `（含分享 ${probeData.stats.pending_shares.toLocaleString()}）`
               : ''}
-            {probeData.stats.failed_total > 0 && (
-              <>
-                {` · 失败 ${probeData.stats.failed_total.toLocaleString()} `}
-                {onRetryFailed && (
-                  <button
-                    type="button"
-                    disabled={running}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onRetryFailed()
-                    }}
-                    className="cursor-pointer font-medium disabled:opacity-50"
-                    style={{ color: 'var(--mrd-accent)' }}
-                  >
-                    重试
-                  </button>
-                )}
-              </>
-            )}
+            {probeData.stats.failed_total > 0 && ` · 失败 ${probeData.stats.failed_total.toLocaleString()}`}
           </p>
+          {probeAllJob?.progress?.current && (
+            <p className="truncate" style={{ color: 'var(--mrd-text-tertiary)' }}>
+              {probeAllJob.progress.current}
+            </p>
+          )}
         </div>
       )}
 
@@ -254,10 +251,25 @@ function WorkflowCard({
         {wf.next_run_at && (
           <span style={{ color: 'var(--mrd-text-tertiary)' }}>· 下次 {formatTime(wf.next_run_at)}</span>
         )}
+        <span className="ml-auto" />
+        {onProbeAll && (probeAllJob || missing > 0) && (
+          <Button
+            variant="tonal"
+            size="sm"
+            disabled={probeAllBusy || Boolean(probeAllJob)}
+            onClick={(e) => {
+              e.stopPropagation()
+              onProbeAll()
+            }}
+          >
+            {probeAllJob
+              ? `补齐中${probeAllJob.progress?.total ? ` ${probeAllJob.progress.done}/${probeAllJob.progress.total}` : ''}`
+              : '全部补齐'}
+          </Button>
+        )}
         <Button
           variant="tonal"
           size="sm"
-          className="ml-auto"
           disabled={running}
           onClick={(e) => {
             e.stopPropagation()
@@ -327,7 +339,7 @@ function PostIngestProbeCard({
         <span>事件触发 · 整批入库完成后</span>
         {settings && (
           <span style={{ color: 'var(--mrd-text-tertiary)' }}>
-            · {settings.workers} 并发 · {settings.interval_secs}s 间隔
+            · 间隔 {settings.interval_secs} 秒
           </span>
         )}
         {data && !data.ffprobe_available && (
@@ -350,7 +362,7 @@ function PostIngestProbeCard({
         </label>
         {onOpenSettings && (
           <Button variant="tonal" size="sm" onClick={onOpenSettings}>
-            调并发/间隔
+            调间隔
           </Button>
         )}
       </div>

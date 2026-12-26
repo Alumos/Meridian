@@ -412,26 +412,17 @@ pub async fn get_media_probe_settings(
     ))
 }
 
-/// Response of `POST /api/v1/settings/media-probe/retry-failed`.
-#[derive(Debug, Serialize)]
-pub struct RequeueFailedProbesResponse {
-    pub requeued: u64,
-}
-
-/// `POST /api/v1/settings/media-probe/retry-failed` puts files whose probe failed back in the
-/// queue, so the next 「补全媒体信息」 run probes them again.
-pub async fn retry_failed_probes(
+/// `POST /api/v1/settings/media-probe/probe-all` queues probing every file that still lacks
+/// media information, failed ones included.
+pub async fn probe_all_media(
     State(state): State<AppState>,
     RequestId(request_id): RequestId,
     _admin: AdminUser,
-) -> Result<ApiSuccess<RequeueFailedProbesResponse>, ApiError> {
-    let requeued = MediaRepo::requeue_failed_probes(state.db.pool())
+) -> Result<ApiSuccess<OutboxJobRecord>, ApiError> {
+    let job = crate::probe_service::enqueue_probe_all(&state)
         .await
         .map_err(|err| ApiError::from_db(&err, &request_id))?;
-    Ok(ApiSuccess::ok(
-        RequeueFailedProbesResponse { requeued },
-        request_id,
-    ))
+    Ok(ApiSuccess::ok(job, request_id))
 }
 
 /// `PUT /api/v1/settings/media-probe` validates, saves probe settings, and syncs `system.media-info`.

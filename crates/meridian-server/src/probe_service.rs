@@ -3,21 +3,22 @@
 use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::future::Future;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use futures_util::StreamExt as _;
 use meridian_db::{
     DbError, EnqueueOutboxParams, MediaRepo, OutboxJobRecord, PendingProbeFile, PgPool,
     SaveWorkflowParams, SystemSettingsRepo, WorkflowRepo,
 };
-use meridian_media::MediaError;
+use meridian_media::{MediaError, ProbeLink};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::outbox_worker::{self, MediaProbeBatchJobPayload};
+use crate::probe_queue::{Attempt, LinkGate, ProbeQueue};
 use crate::state::AppState;
+
+pub use crate::probe_queue::ProbeBatchProgress;
 
 /// `system_settings` key for global media probe settings.
 pub const MEDIA_PROBE_SETTINGS_KEY: &str = "media_probe";
@@ -27,25 +28,22 @@ pub const SYSTEM_MEDIA_INFO_SLUG: &str = "system.media-info";
 pub const PROBE_DEFAULT_MAX_FILES: u64 = 100;
 /// Maximum configurable files per scheduled backfill run.
 pub const PROBE_MAX_FILES: u64 = 5000;
-/// Maximum concurrent probe workers (115 is sensitive to parallel link requests).
-pub const PROBE_MAX_WORKERS: u64 = 3;
-/// Minimum interval (seconds) between two 115 direct-link requests across workers.
-pub const PROBE_MIN_INTERVAL_SECS: f64 = 0.5;
-/// Maximum interval (seconds) between two 115 direct-link requests across workers.
+/// Default rest (seconds) between two files that read from 115.
+pub const PROBE_DEFAULT_INTERVAL_SECS: f64 = 5.0;
+/// Shortest rest between two files that read from 115; lower stored values are raised to it.
+pub const PROBE_MIN_INTERVAL_SECS: f64 = 3.0;
+/// Longest rest between two files that read from 115.
 pub const PROBE_MAX_INTERVAL_SECS: f64 = 600.0;
-/// Consecutive non-risk errors after which a batch stops for this run.
-pub const PROBE_MAX_CONSECUTIVE_ERRORS: u32 = 5;
+
+/// Makes every probe run in the process take turns.
+static LINK_GATE: LinkGate = LinkGate::new();
 
 const fn default_max_files() -> u64 {
     PROBE_DEFAULT_MAX_FILES
 }
 
-const fn default_workers() -> u64 {
-    1
-}
-
 const fn default_interval_secs() -> f64 {
-    1.0
+    PROBE_DEFAULT_INTERVAL_SECS
 }
 
 const fn default_true() -> bool {
@@ -59,10 +57,7 @@ pub struct MediaProbeSettings {
     /// Maximum files processed in each `system.media-info` backfill run (`1..=5000`).
     #[serde(default = "default_max_files")]
     pub backfill_max_files: u64,
-    /// Concurrent probe workers (`1..=3`).
-    #[serde(default = "default_workers")]
-    pub workers: u64,
-    /// Minimum interval in seconds between 115 direct-link requests (`0.5..=600.0`).
+    /// Rest in seconds between two files that read from 115 (`3.0..=600.0`).
     #[serde(default = "default_interval_secs")]
     pub interval_secs: f64,
     /// Whether scheduled backfill includes 0-byte share files.
@@ -80,8 +75,7 @@ impl Default for MediaProbeSettings {
     fn default() -> Self {
         Self {
             backfill_max_files: PROBE_DEFAULT_MAX_FILES,
-            workers: 1,
-            interval_secs: 1.0,
+            interval_secs: PROBE_DEFAULT_INTERVAL_SECS,
             include_shares: true,
             auto_probe_on_ingest: false,
             auto_probe_include_shares: true,
@@ -95,14 +89,11 @@ impl MediaProbeSettings {
         if !(1..=PROBE_MAX_FILES).contains(&self.backfill_max_files) {
             return Err(format!("每次最多探测数量需在 1–{PROBE_MAX_FILES} 之间"));
         }
-        if !(1..=PROBE_MAX_WORKERS).contains(&self.workers) {
-            return Err(format!("探测并发数需在 1–{PROBE_MAX_WORKERS} 之间"));
-        }
         if !self.interval_secs.is_finite()
             || !(PROBE_MIN_INTERVAL_SECS..=PROBE_MAX_INTERVAL_SECS).contains(&self.interval_secs)
         {
             return Err(format!(
-                "115 直链请求间隔需在 {PROBE_MIN_INTERVAL_SECS}–{PROBE_MAX_INTERVAL_SECS} 秒之间"
+                "两次探测的间隔需在 {PROBE_MIN_INTERVAL_SECS}–{PROBE_MAX_INTERVAL_SECS} 秒之间"
             ));
         }
         Ok(())
@@ -111,16 +102,9 @@ impl MediaProbeSettings {
     /// Returns a clamped copy safe for runtime execution.
     #[must_use]
     pub fn sanitized(&self) -> Self {
-        let interval = if self.interval_secs.is_finite() {
-            self.interval_secs
-                .clamp(PROBE_MIN_INTERVAL_SECS, PROBE_MAX_INTERVAL_SECS)
-        } else {
-            1.0
-        };
         Self {
             backfill_max_files: self.backfill_max_files.clamp(1, PROBE_MAX_FILES),
-            workers: self.workers.clamp(1, PROBE_MAX_WORKERS),
-            interval_secs: interval,
+            interval_secs: clamp_interval(self.interval_secs),
             include_shares: self.include_shares,
             auto_probe_on_ingest: self.auto_probe_on_ingest,
             auto_probe_include_shares: self.auto_probe_include_shares,
@@ -128,18 +112,26 @@ impl MediaProbeSettings {
     }
 }
 
-/// Loads [`MediaProbeSettings`], seeding backfill fields from the `system.media-info` workflow
-/// when `system_settings['media_probe']` has not yet been written.
+/// `secs` within the allowed bounds; older versions stored shorter ones.
+#[must_use]
+pub fn clamp_interval(secs: f64) -> f64 {
+    if secs.is_finite() {
+        secs.clamp(PROBE_MIN_INTERVAL_SECS, PROBE_MAX_INTERVAL_SECS)
+    } else {
+        PROBE_DEFAULT_INTERVAL_SECS
+    }
+}
+
+/// Loads [`MediaProbeSettings`]; the backfill fields come from the `system.media-info` workflow,
+/// which is what a scheduled run goes by.
 pub async fn load_settings(pool: &PgPool) -> Result<MediaProbeSettings, DbError> {
-    let stored = SystemSettingsRepo::get_json(pool, MEDIA_PROBE_SETTINGS_KEY).await?;
-    let has_stored = stored.is_some();
-    let mut settings = stored
+    let mut settings = SystemSettingsRepo::get_json(pool, MEDIA_PROBE_SETTINGS_KEY)
+        .await?
         .and_then(|v| serde_json::from_value::<MediaProbeSettings>(v).ok())
         .unwrap_or_default()
         .sanitized();
 
-    if !has_stored
-        && let Some(wf) = WorkflowRepo::get_by_slug(pool, SYSTEM_MEDIA_INFO_SLUG).await?
+    if let Some(wf) = WorkflowRepo::get_by_slug(pool, SYSTEM_MEDIA_INFO_SLUG).await?
         && let Some(cfg) = find_probe_node_config(&wf.graph_json)
     {
         apply_node_config(&mut settings, cfg);
@@ -197,21 +189,22 @@ pub async fn sync_from_workflow_graph(pool: &PgPool, slug: Option<&str>, graph: 
     }
 }
 
+fn is_probe_node(node: &Value) -> bool {
+    node.get("type").and_then(Value::as_str) == Some("media.probe_backfill")
+}
+
 fn find_probe_node_config(graph: &Value) -> Option<&Value> {
     graph
         .get("nodes")?
         .as_array()?
         .iter()
-        .find(|n| n.get("node_type").and_then(Value::as_str) == Some("media.probe_backfill"))
+        .find(|n| is_probe_node(n))
         .and_then(|n| n.get("config"))
 }
 
 fn apply_node_config(settings: &mut MediaProbeSettings, cfg: &Value) {
     if let Some(v) = cfg.get("max_files").and_then(Value::as_u64) {
         settings.backfill_max_files = v;
-    }
-    if let Some(v) = cfg.get("workers").and_then(Value::as_u64) {
-        settings.workers = v;
     }
     if let Some(v) = cfg.get("interval_secs").and_then(Value::as_f64) {
         settings.interval_secs = v;
@@ -227,7 +220,7 @@ fn update_probe_node_config(graph: &mut Value, settings: &MediaProbeSettings) ->
     };
     let mut changed = false;
     for node in nodes {
-        if node.get("node_type").and_then(Value::as_str) != Some("media.probe_backfill") {
+        if !is_probe_node(node) {
             continue;
         }
         let Some(obj) = node.as_object_mut() else {
@@ -238,16 +231,14 @@ fn update_probe_node_config(graph: &mut Value, settings: &MediaProbeSettings) ->
             continue;
         };
         let next_max = json!(settings.backfill_max_files);
-        let next_workers = json!(settings.workers);
         let next_interval = json!(settings.interval_secs);
         let next_shares = json!(settings.include_shares);
         if cfg_obj.get("max_files") != Some(&next_max)
-            || cfg_obj.get("workers") != Some(&next_workers)
             || cfg_obj.get("interval_secs") != Some(&next_interval)
             || cfg_obj.get("include_shares") != Some(&next_shares)
         {
             cfg_obj.insert("max_files".to_owned(), next_max);
-            cfg_obj.insert("workers".to_owned(), next_workers);
+            cfg_obj.remove("workers");
             cfg_obj.insert("interval_secs".to_owned(), next_interval);
             cfg_obj.insert("include_shares".to_owned(), next_shares);
             changed = true;
@@ -261,19 +252,8 @@ fn update_probe_node_config(graph: &mut Value, settings: &MediaProbeSettings) ->
 pub struct ProbeRunOptions {
     /// Maximum files to attempt in this run (`None` processes all non-skipped candidates).
     pub max_files: Option<usize>,
-    pub workers: u64,
     pub interval_secs: f64,
     pub include_shares: bool,
-}
-
-/// Progress snapshot emitted during [`run_probe_batch`].
-#[derive(Debug, Clone)]
-pub struct ProbeBatchProgress {
-    pub done: usize,
-    pub total: usize,
-    pub probed: usize,
-    pub failed: usize,
-    pub current: String,
 }
 
 /// Severity of per-file or run-level messages emitted by [`run_probe_batch`].
@@ -341,6 +321,7 @@ pub async fn enqueue_post_ingest_probe_if_enabled(
     let payload = serde_json::to_value(MediaProbeBatchJobPayload {
         label,
         file_ids: deduped,
+        all: false,
         include_shares: settings.auto_probe_include_shares,
     })
     .map_err(|err| format!("媒体探测任务参数序列化失败：{err}"))?;
@@ -358,6 +339,30 @@ pub async fn enqueue_post_ingest_probe_if_enabled(
     .await
     .map_err(|err| err.to_string())?;
     Ok(Some(job))
+}
+
+/// Queues probing every file that still lacks media information, including the ones that failed
+/// before; a job already waiting or running is returned instead of a second one.
+pub async fn enqueue_probe_all(state: &AppState) -> Result<OutboxJobRecord, DbError> {
+    let pool = state.db.pool();
+    let settings = load_settings(pool).await?;
+    MediaRepo::requeue_failed_probes(pool).await?;
+    let payload = json!({
+        "label": "补齐全部媒体信息",
+        "all": true,
+        "include_shares": settings.include_shares,
+    });
+    outbox_worker::enqueue(
+        state,
+        EnqueueOutboxParams {
+            topic: outbox_worker::TOPIC_PROBE_BATCH,
+            dedupe_key: Some("all"),
+            payload: &payload,
+            max_attempts: 1,
+            delay_secs: 0,
+        },
+    )
+    .await
 }
 
 /// Filters `pending` by share policy and returns `(kept, skipped_share_count)`.
@@ -411,6 +416,8 @@ pub fn ffprobe_failure_reason(detail: &str) -> String {
         ("connection refused", "连接被拒绝"),
         ("invalid data found", "无法识别的媒体格式"),
         ("end of file", "文件不完整或读取中断"),
+        ("i/o error", "115 CDN 断开了连接"),
+        ("上游拒绝", "115 CDN 拒绝读取"),
         ("原盘读取中断", "ISO 原盘读取中断"),
     ];
     if let Some((_, reason)) = known.iter().find(|(needle, _)| lower.contains(needle)) {
@@ -429,89 +436,7 @@ pub fn ffprobe_failure_reason(detail: &str) -> String {
     format!("无法读取媒体流：{short}")
 }
 
-/// What probing one pending file came to.
-enum ProbeOutcome {
-    Probed,
-    /// The file itself cannot be probed; marked `failed` so later runs skip it.
-    Failed(String, String),
-    /// Not tried or a transient error: stays pending for the next run.
-    Deferred(Option<(String, String)>),
-}
-
-struct BatchRun<'a, FCancel, FProg, FFut>
-where
-    FCancel: Fn() -> bool + Send + Sync,
-    FProg: Fn(ProbeBatchProgress) -> FFut + Send + Sync,
-    FFut: Future<Output = ()> + Send,
-{
-    is_cancelled: &'a FCancel,
-    on_progress: &'a FProg,
-    /// Earliest moment the next 115 direct link may be requested, across all workers.
-    link_gate: tokio::sync::Mutex<Option<tokio::time::Instant>>,
-    interval: Duration,
-    stop: std::sync::Mutex<Option<String>>,
-    consecutive_errors: AtomicU32,
-    completed: AtomicUsize,
-    probed: AtomicUsize,
-    failed: AtomicUsize,
-    total: usize,
-}
-
-impl<FCancel, FProg, FFut> BatchRun<'_, FCancel, FProg, FFut>
-where
-    FCancel: Fn() -> bool + Send + Sync,
-    FProg: Fn(ProbeBatchProgress) -> FFut + Send + Sync,
-    FFut: Future<Output = ()> + Send,
-{
-    async fn progress(&self, label: String) {
-        (self.on_progress)(ProbeBatchProgress {
-            done: self.completed.load(Ordering::Relaxed),
-            total: self.total,
-            probed: self.probed.load(Ordering::Relaxed),
-            failed: self.failed.load(Ordering::Relaxed),
-            current: label,
-        })
-        .await;
-    }
-
-    fn should_stop(&self) -> bool {
-        (self.is_cancelled)()
-            || self
-                .stop
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .is_some()
-    }
-
-    fn stop_with(&self, reason: String) {
-        self.stop
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .get_or_insert(reason);
-    }
-
-    /// Waits for this worker's turn to request a 115 direct link; `false` when the run stops
-    /// meanwhile. The lock is held while waiting so requests stay `interval` apart.
-    async fn wait_for_link_slot(&self) -> bool {
-        let mut next = self.link_gate.lock().await;
-        if let Some(at) = *next {
-            while tokio::time::Instant::now() < at {
-                if self.should_stop() {
-                    return false;
-                }
-                let left = at.saturating_duration_since(tokio::time::Instant::now());
-                tokio::time::sleep(left.min(Duration::from_millis(250))).await;
-            }
-        }
-        if self.should_stop() {
-            return false;
-        }
-        *next = Some(tokio::time::Instant::now() + self.interval);
-        true
-    }
-}
-
-/// Probes `pending` with bounded concurrency, unified 115 link pacing, and immediate risk-circuit stop.
+/// Probes `pending` one at a time; [`ProbeQueue`] paces, pauses and repeats.
 #[allow(clippy::too_many_lines)]
 pub async fn run_probe_batch<FCancel, FProg, FFut>(
     state: &AppState,
@@ -572,72 +497,37 @@ where
     let take = options
         .max_files
         .map_or(queue.len(), |limit| queue.len().min(limit.max(1)));
-    let workers = options.workers.clamp(1, PROBE_MAX_WORKERS);
-    let interval = if options.interval_secs.is_finite() {
-        options
-            .interval_secs
-            .clamp(PROBE_MIN_INTERVAL_SECS, PROBE_MAX_INTERVAL_SECS)
-    } else {
-        1.0
-    };
+    let queued = queue.len();
+    let report = ProbeQueue {
+        gate: &LINK_GATE,
+        interval: Duration::from_secs_f64(clamp_interval(options.interval_secs)),
+        is_cancelled,
+        on_progress,
+        attempt: &|file, fresh| probe_one(state, file, fresh),
+    }
+    .run(queue.into_iter().take(take).collect())
+    .await;
 
-    let (outcomes, stopped) = {
-        let run = BatchRun {
-            is_cancelled,
-            on_progress,
-            link_gate: tokio::sync::Mutex::new(None),
-            interval: Duration::from_secs_f64(interval),
-            stop: std::sync::Mutex::new(None),
-            consecutive_errors: AtomicU32::new(0),
-            completed: AtomicUsize::new(0),
-            probed: AtomicUsize::new(0),
-            failed: AtomicUsize::new(0),
-            total: take,
-        };
-        run.progress("已选定本轮待探测文件".to_owned()).await;
-        let run_ref = &run;
-        let outcomes: Vec<ProbeOutcome> =
-            futures_util::stream::iter(queue.iter().take(take).cloned())
-                .map(|file| probe_one(state, run_ref, file))
-                .buffer_unordered(usize::try_from(workers).unwrap_or(1))
-                .collect()
-                .await;
-        let stopped = run
-            .stop
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (outcomes, stopped)
-    };
-
-    let (mut probed, mut failed) = (0_u64, 0_u64);
     let mut failures = Vec::new();
     let mut logs = Vec::new();
-    for outcome in &outcomes {
-        match outcome {
-            ProbeOutcome::Probed => probed += 1,
-            ProbeOutcome::Failed(path, error) => {
-                failed += 1;
-                failures.push(format!("{path}：{error}"));
-                logs.push(ProbeLogEntry {
-                    kind: ProbeLogKind::Warn,
-                    message: format!("探测失败：{path}"),
-                    meta: json!({ "error": error }),
-                });
-            }
-            ProbeOutcome::Deferred(Some((path, error))) => {
-                failures.push(format!("{path}：{error}"));
-                logs.push(ProbeLogEntry {
-                    kind: ProbeLogKind::Warn,
-                    message: format!("暂时无法探测：{path}"),
-                    meta: json!({ "error": error }),
-                });
-            }
-            ProbeOutcome::Deferred(None) => {}
+    for (verdict, files) in [
+        ("探测失败", &report.failed),
+        ("暂时无法探测", &report.deferred),
+    ] {
+        for (label, error) in files {
+            failures.push(format!("{label}：{error}"));
+            logs.push(ProbeLogEntry {
+                kind: ProbeLogKind::Warn,
+                message: format!("{verdict}：{label}（{error}）"),
+                meta: json!({ "error": error }),
+            });
         }
     }
 
-    let done = usize::try_from(probed + failed).unwrap_or(usize::MAX);
-    let remaining = queue.len().saturating_sub(done);
+    let probed = u64::try_from(report.probed).unwrap_or(u64::MAX);
+    let failed = u64::try_from(report.failed.len()).unwrap_or(u64::MAX);
+    let stopped = report.stopped;
+    let remaining = queued.saturating_sub(report.probed + report.failed.len());
     let summary = format_probe_summary(
         probed,
         failed,
@@ -671,101 +561,62 @@ where
     }
 }
 
-async fn probe_one<FCancel, FProg, FFut>(
-    state: &AppState,
-    run: &BatchRun<'_, FCancel, FProg, FFut>,
-    pending: PendingProbeFile,
-) -> ProbeOutcome
-where
-    FCancel: Fn() -> bool + Send + Sync,
-    FProg: Fn(ProbeBatchProgress) -> FFut + Send + Sync,
-    FFut: Future<Output = ()> + Send,
-{
+async fn probe_one(state: &AppState, pending: PendingProbeFile, fresh: bool) -> Attempt {
     let pool = state.db.pool();
-    if run.should_stop() {
-        return ProbeOutcome::Deferred(None);
-    }
     let file = match MediaRepo::get_media_file(pool, pending.id).await {
         Ok(Some(file)) => file,
-        Ok(None) => return ProbeOutcome::Deferred(None),
-        Err(err) => {
-            run.stop_with(format!("读取文件记录失败：{err}"));
-            return ProbeOutcome::Deferred(None);
-        }
+        Ok(None) => return Attempt::Skipped,
+        Err(err) => return Attempt::Stop(format!("读取文件记录失败：{err}")),
     };
-    if pending.needs_direct_link && !run.wait_for_link_slot().await {
-        return ProbeOutcome::Deferred(None);
+    // Another run or a playback got to it while it waited here.
+    if file.probe_status == "probed" {
+        return Attempt::Probed;
     }
-    let label = pending.display_label;
-    let source = if pending.is_share {
-        "分享"
-    } else if file.storage_node_id.is_some() {
-        "网盘"
-    } else {
-        "本地"
-    };
-    run.progress(format!("正在探测（{source}）：{label}")).await;
-    let outcome = match state
+    let result = state
         .media_pipeline
         .probe_runner
-        .probe_media_file(pool, &state.storage_pool, &state.local_fs, &file)
-        .await
-    {
-        Ok(_) => {
-            run.consecutive_errors.store(0, Ordering::Relaxed);
-            ProbeOutcome::Probed
-        }
-        Err(err) if err.is_risk_signal() => {
-            run.stop_with(format!("115 限流或风控，已停止：{err}"));
-            ProbeOutcome::Deferred(None)
-        }
-        Err(MediaError::FfprobeNotFound) => {
-            run.stop_with("未找到 ffprobe，已停止".to_owned());
-            ProbeOutcome::Deferred(None)
-        }
-        Err(err) if pending.needs_share_link && err.is_share_unavailable() => {
-            let _ = MediaRepo::mark_probe_failed(pool, file.id).await;
-            ProbeOutcome::Failed(label.clone(), "分享链接或访问码不可用".to_owned())
-        }
-        Err(
-            err @ (MediaError::FfprobeFailed(_)
-            | MediaError::SafetyBlocked(_)
-            | MediaError::ProbeUnsupported(_)),
-        ) if !err.is_transient_link_error() => {
-            run.consecutive_errors.store(0, Ordering::Relaxed);
-            let _ = MediaRepo::mark_probe_failed(pool, file.id).await;
-            let reason = match &err {
-                MediaError::FfprobeFailed(detail) => ffprobe_failure_reason(detail),
-                other => other.to_string(),
-            };
-            ProbeOutcome::Failed(label.clone(), reason)
-        }
-        Err(err) => {
-            let n = run.consecutive_errors.fetch_add(1, Ordering::Relaxed) + 1;
-            if n >= PROBE_MAX_CONSECUTIVE_ERRORS {
-                run.stop_with(format!(
-                    "连续 {PROBE_MAX_CONSECUTIVE_ERRORS} 个文件出错，已停止"
-                ));
-            }
-            let reason = match &err {
-                MediaError::FfprobeFailed(detail) => ffprobe_failure_reason(detail),
-                other => other.to_string(),
-            };
-            ProbeOutcome::Deferred(Some((label.clone(), reason)))
-        }
+        .probe_media_file_with_link(
+            pool,
+            &state.storage_pool,
+            &state.local_fs,
+            &file,
+            ProbeLink::Once { fresh },
+        )
+        .await;
+    let attempt = match result {
+        Ok(_) => Attempt::Probed,
+        Err(err) => failed_attempt(&err, &pending),
     };
-    match &outcome {
-        ProbeOutcome::Probed => {
-            run.probed.fetch_add(1, Ordering::Relaxed);
-        }
-        ProbeOutcome::Failed(..) | ProbeOutcome::Deferred(Some(_)) => {
-            run.failed.fetch_add(1, Ordering::Relaxed);
-        }
-        ProbeOutcome::Deferred(None) => return outcome,
+    if matches!(attempt, Attempt::Failed(_)) {
+        let _ = MediaRepo::mark_probe_failed(pool, file.id).await;
     }
-    run.completed.fetch_add(1, Ordering::Relaxed);
-    run.progress(format!("已处理（{source}）：{label}")).await;
-    outcome
+    attempt
+}
+
+/// Tells a file that cannot be probed from trouble on 115's side.
+fn failed_attempt(err: &MediaError, pending: &PendingProbeFile) -> Attempt {
+    let reason = match err {
+        MediaError::FfprobeFailed(detail) => ffprobe_failure_reason(detail),
+        other => other.to_string(),
+    };
+    match err {
+        _ if err.is_risk_signal() => Attempt::Stop(format!("115 限流或风控，已停止：{err}")),
+        MediaError::FfprobeNotFound => Attempt::Stop("未找到 ffprobe，已停止".to_owned()),
+        _ if pending.needs_share_link && err.is_share_unavailable() => {
+            Attempt::Failed("分享链接或访问码不可用".to_owned())
+        }
+        _ if err.is_transient_link_error() => {
+            if pending.needs_direct_link {
+                Attempt::LinkFailed(reason)
+            } else {
+                Attempt::Deferred(reason)
+            }
+        }
+        MediaError::FfprobeFailed(_)
+        | MediaError::SafetyBlocked(_)
+        | MediaError::ProbeUnsupported(_) => Attempt::Failed(reason),
+        _ => Attempt::Deferred(reason),
+    }
 }
 
 #[cfg(test)]
@@ -792,11 +643,33 @@ mod tests {
     }
 
     #[test]
+    fn cdn_resets_are_retried_but_risk_signals_stop() {
+        let pending = PendingProbeFile {
+            id: Uuid::nil(),
+            display_label: "测试剧集 S01E01".to_owned(),
+            is_share: false,
+            needs_share_link: false,
+            needs_direct_link: true,
+        };
+        let reset = MediaError::FfprobeFailed("IO error: Connection reset by peer".to_owned());
+        assert!(matches!(
+            failed_attempt(&reset, &pending),
+            Attempt::LinkFailed(reason) if reason == "115 CDN 断开了连接"
+        ));
+        let bad = MediaError::FfprobeFailed("moov atom not found".to_owned());
+        assert!(matches!(failed_attempt(&bad, &pending), Attempt::Failed(_)));
+        let limited = MediaError::P115(p115_core::P115Error::CaptchaRequired);
+        assert!(matches!(
+            failed_attempt(&limited, &pending),
+            Attempt::Stop(_)
+        ));
+    }
+
+    #[test]
     fn settings_validation_accepts_bounds_and_rejects_outliers() {
         let mut s = MediaProbeSettings {
             backfill_max_files: 5000,
-            workers: 3,
-            interval_secs: 2.5,
+            interval_secs: 3.0,
             include_shares: true,
             auto_probe_on_ingest: true,
             auto_probe_include_shares: false,
@@ -809,25 +682,22 @@ mod tests {
         assert!(s.validate().is_err());
 
         s.backfill_max_files = 200;
-        s.workers = 4;
+        s.interval_secs = 0.5;
         assert!(s.validate().is_err());
-        s.workers = 2;
-        s.interval_secs = 0.1;
-        assert!(s.validate().is_err());
+        assert!((s.sanitized().interval_secs - PROBE_MIN_INTERVAL_SECS).abs() < f64::EPSILON);
     }
 
     #[test]
     fn update_probe_node_config_updates_only_probe_backfill_node() {
         let mut graph = json!({
             "nodes": [
-                { "id": "t", "node_type": "trigger.schedule", "config": { "mode": "daily", "at": "03:00" } },
-                { "id": "p", "node_type": "media.probe_backfill", "config": { "max_files": 100, "workers": 1, "interval_secs": 1 } }
+                { "id": "t", "type": "trigger.schedule", "config": { "mode": "daily", "at": "03:00" } },
+                { "id": "p", "type": "media.probe_backfill", "config": { "max_files": 100, "workers": 1, "interval_secs": 1 } }
             ],
             "edges": []
         });
         let settings = MediaProbeSettings {
             backfill_max_files: 350,
-            workers: 2,
             interval_secs: 3.0,
             include_shares: false,
             auto_probe_on_ingest: true,
@@ -835,10 +705,15 @@ mod tests {
         };
         assert!(update_probe_node_config(&mut graph, &settings));
         assert_eq!(graph["nodes"][1]["config"]["max_files"], 350);
-        assert_eq!(graph["nodes"][1]["config"]["workers"], 2);
+        assert!(graph["nodes"][1]["config"].get("workers").is_none());
         assert_eq!(graph["nodes"][1]["config"]["interval_secs"], 3.0);
         assert_eq!(graph["nodes"][1]["config"]["include_shares"], false);
         assert!(!update_probe_node_config(&mut graph, &settings));
+
+        let mut loaded = MediaProbeSettings::default();
+        apply_node_config(&mut loaded, find_probe_node_config(&graph).unwrap());
+        assert_eq!(loaded.backfill_max_files, 350);
+        assert!(!loaded.include_shares);
     }
 
     #[test]

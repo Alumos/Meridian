@@ -37,7 +37,8 @@ pub const TOPIC_ROLLBACK_LOGS: &str = "organize.rollback";
 pub const TOPIC_PLUGIN_TASK: &str = "plugin.task";
 /// Uploads local mounted files into an explicit 115 directory via `OpenAPI`.
 pub const TOPIC_P115_UPLOAD: &str = "p115.upload";
-/// Probes all pending files produced by a finished ingest batch (scan / life events / share).
+/// Probes the pending files of a finished ingest batch (scan / life events / share), or every
+/// pending file when an administrator asks for all of them.
 pub const TOPIC_PROBE_BATCH: &str = "media.probe_batch";
 /// Fills a title's missing Simplified Chinese subtitles through a translation plugin.
 pub const TOPIC_SUBTITLE_FILL: &str = "media.subtitle_fill";
@@ -68,13 +69,17 @@ const SLOW_TOPICS: &[&str] = &[
 /// Downloads that go on for hours at a gentle pace, in a lane where nothing waits for them.
 const TRICKLE_TOPICS: &[&str] = &[TOPIC_SUBTITLE_DOWNLOAD];
 
-/// [`SLOW_TOPICS`] and [`TRICKLE_TOPICS`].
+/// Probing pauses for minutes while the 115 CDN drops connections, so it waits on its own.
+const PROBE_TOPICS: &[&str] = &[TOPIC_PROBE_BATCH];
+
+/// [`SLOW_TOPICS`], [`TRICKLE_TOPICS`] and [`PROBE_TOPICS`].
 const SIDE_TOPICS: &[&str] = &[
     TOPIC_SUBTITLE_FILL,
     TOPIC_SHARE_PATROL,
     TOPIC_SHARE_CONVERT,
     TOPIC_P115_RAPID,
     TOPIC_SUBTITLE_DOWNLOAD,
+    TOPIC_PROBE_BATCH,
 ];
 
 /// Which jobs one worker loop claims.
@@ -101,6 +106,11 @@ const TRICKLE_LANE: Lane = Lane {
     topics: TRICKLE_TOPICS,
     inside: true,
 };
+const PROBE_LANE: Lane = Lane {
+    worker_id: "meridian-server-outbox-probe-1",
+    topics: PROBE_TOPICS,
+    inside: true,
+};
 
 const fn default_true() -> bool {
     true
@@ -110,7 +120,11 @@ const fn default_true() -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaProbeBatchJobPayload {
     pub label: String,
+    #[serde(default)]
     pub file_ids: Vec<Uuid>,
+    /// Every file still pending when the job starts, instead of `file_ids`.
+    #[serde(default)]
+    pub all: bool,
     #[serde(default = "default_true")]
     pub include_shares: bool,
 }
@@ -332,7 +346,7 @@ pub fn spawn_outbox_worker(state: AppState, mut shutdown_rx: watch::Receiver<boo
 
         // The side lanes are not woken by enqueue signals; they poll, which is quick enough
         // for jobs that run for minutes.
-        for lane in [SLOW_LANE, TRICKLE_LANE] {
+        for lane in [SLOW_LANE, TRICKLE_LANE, PROBE_LANE] {
             let state = state.clone();
             let mut shutdown = shutdown_rx.clone();
             tokio::spawn(async move {
@@ -898,16 +912,18 @@ async fn run_probe_batch_job(
     let settings = crate::probe_service::load_settings(pool)
         .await
         .map_err(|err| err.to_string())?;
-    let pending = meridian_db::MediaRepo::list_pending_probe_files_by_ids(pool, &payload.file_ids)
-        .await
-        .map_err(|err| err.to_string())?;
+    let pending = if payload.all {
+        meridian_db::MediaRepo::list_pending_probe_files(pool).await
+    } else {
+        meridian_db::MediaRepo::list_pending_probe_files_by_ids(pool, &payload.file_ids).await
+    }
+    .map_err(|err| err.to_string())?;
 
     let summary = crate::probe_service::run_probe_batch(
         state,
         pending,
         crate::probe_service::ProbeRunOptions {
             max_files: None,
-            workers: settings.workers,
             interval_secs: settings.interval_secs,
             include_shares: payload.include_shares,
         },
@@ -928,15 +944,10 @@ async fn run_probe_batch_job(
     for entry in &summary.logs {
         match entry.kind {
             crate::probe_service::ProbeLogKind::Warn => {
-                let error = entry
-                    .meta
-                    .get("error")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                tracing::warn!(msg = %entry.message, error, "post-ingest probe");
+                tracing::warn!(msg = %entry.message, "media probe");
             }
             crate::probe_service::ProbeLogKind::Info => {
-                tracing::info!(msg = %entry.message, "post-ingest probe");
+                tracing::info!(msg = %entry.message, "media probe");
             }
         }
     }

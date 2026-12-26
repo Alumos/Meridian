@@ -208,7 +208,10 @@ pub async fn test_proxy(
         };
         ApiError::conflict(
             "PROXY_TEST_FAILED",
-            format!("{hint}：{}", error_chain(&err.without_url())),
+            format!(
+                "{hint}：{}",
+                meridian_core::outbound::error_chain(&err.without_url())
+            ),
             &request_id,
         )
     })?;
@@ -228,19 +231,4 @@ fn percent_decode(raw: &str) -> String {
     percent_encoding::percent_decode_str(raw)
         .decode_utf8_lossy()
         .into_owned()
-}
-
-/// Joins an error with its sources so the console shows the actual cause (refused, 407…).
-pub(crate) fn error_chain(err: &dyn std::error::Error) -> String {
-    let mut text = err.to_string();
-    let mut source = err.source();
-    while let Some(cause) = source {
-        let part = cause.to_string();
-        if !text.contains(&part) {
-            text.push('：');
-            text.push_str(&part);
-        }
-        source = cause.source();
-    }
-    text
 }

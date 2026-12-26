@@ -1,6 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, LinkButton } from '../components/Button'
 import { AppShell } from '../components/AppShell'
+import { DatabaseCleanup } from '../components/DatabaseCleanup'
 import { ArrowRightIcon, CheckIcon, ChevronDownIcon, InfoIcon, RefreshIcon } from '../components/Icons'
 import { fetchDoctor, type DoctorCheck, type SessionUserInfo } from '../lib/api'
 
@@ -11,6 +12,11 @@ const STATUS_META: Record<Exclude<DoctorCheck['status'], 'ok'>, { label: string;
 
 export function DoctorPage({ user }: { user: SessionUserInfo }) {
   const doctorQuery = useQuery({ queryKey: ['doctor'], queryFn: fetchDoctor, staleTime: 0 })
+  const queryClient = useQueryClient()
+  const recheck = () => {
+    void doctorQuery.refetch()
+    void queryClient.invalidateQueries({ queryKey: ['database-cleanup'] })
+  }
   const report = doctorQuery.data
   const problems = (report?.checks ?? [])
     .flatMap((c) => (c.status === 'ok' ? [] : [{ ...c, status: c.status }]))
@@ -23,7 +29,7 @@ export function DoctorPage({ user }: { user: SessionUserInfo }) {
       title="系统体检"
       subtitle={report ? `检查于 ${new Date(report.checked_at).toLocaleString()}` : undefined}
       headerActions={
-        <Button variant="primary" disabled={doctorQuery.isFetching} onClick={() => void doctorQuery.refetch()}>
+        <Button variant="primary" disabled={doctorQuery.isFetching} onClick={recheck}>
           <RefreshIcon size={13} className={doctorQuery.isFetching ? 'animate-spin' : undefined} />
           <span>{doctorQuery.isFetching ? '检查中…' : '重新检查'}</span>
         </Button>
@@ -89,6 +95,8 @@ export function DoctorPage({ user }: { user: SessionUserInfo }) {
               })}
             </div>
           )}
+
+          <DatabaseCleanup />
 
           <details className="mrd-surface group rounded-[24px]" open={problems.length === 0}>
             <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-4 text-sm font-medium [&::-webkit-details-marker]:hidden">

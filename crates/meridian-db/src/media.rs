@@ -2014,17 +2014,18 @@ impl MediaRepo {
         Ok(())
     }
 
-    /// Looks up a cached image asset by original upstream `source_url`.
+    /// Looks up a cached image asset by original upstream `source_url` and notes the use, so a
+    /// cleanup leaves it alone until whoever asked has stored the reference.
     pub async fn get_image_asset_by_source(
         pool: &PgPool,
         source_url: &str,
     ) -> Result<Option<ImageAssetRecord>, DbError> {
         let row = sqlx::query_as::<_, ImageAssetRecord>(
             r"
-            SELECT id, source_url, sha256_hex, mime_type, orig_width, orig_height,
-                   prewarmed_widths, thumbhash, last_accessed_at, created_at
-            FROM media_image_assets
+            UPDATE media_image_assets SET last_accessed_at = now()
             WHERE source_url = $1
+            RETURNING id, source_url, sha256_hex, mime_type, orig_width, orig_height,
+                      prewarmed_widths, thumbhash, last_accessed_at, created_at
             ",
         )
         .bind(source_url)
@@ -2033,7 +2034,7 @@ impl MediaRepo {
         Ok(row)
     }
 
-    /// Looks up cached image assets for a batch of upstream URLs.
+    /// [`Self::get_image_asset_by_source`] for a batch of upstream URLs.
     pub async fn list_image_assets_by_sources(
         pool: &PgPool,
         urls: &[String],
@@ -2042,9 +2043,9 @@ impl MediaRepo {
             return Ok(HashMap::new());
         }
         let rows = sqlx::query_as::<_, ImageAssetRecord>(
-            "SELECT id, source_url, sha256_hex, mime_type, orig_width, orig_height,
-                    prewarmed_widths, thumbhash, last_accessed_at, created_at
-             FROM media_image_assets WHERE source_url = ANY($1)",
+            "UPDATE media_image_assets SET last_accessed_at = now() WHERE source_url = ANY($1)
+             RETURNING id, source_url, sha256_hex, mime_type, orig_width, orig_height,
+                       prewarmed_widths, thumbhash, last_accessed_at, created_at",
         )
         .bind(urls)
         .fetch_all(pool)

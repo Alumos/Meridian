@@ -1180,6 +1180,20 @@
   <figure class="shot"><a href="assets/shots/doctor.jpg" target="_blank" rel="noopener"><img src="assets/shots/doctor.jpg" alt="系统体检" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
   <p>检查项包括：数据库、缓存、时区、每个启用的 115 账号（是否在线、风控状态、剩余空间）、TMDb 连接、ffprobe、插件（最近一次运行是否失败、24 小时内有没有越权访问被拦截）、图片缓存目录和 STRM 目录能否写入、任务队列积压、待人工匹配的文件、失效的分享、最近 24 小时失败的工作流。</p>
   <p>每项显示 <span class="ui">正常</span>、<span class="ui">警告</span> 或 <span class="ui">错误</span>，有问题的单独列在最前面，并给出处理建议；点 <span class="ui">去处理</span> 直接跳到对应页面。正常的项目收成一行，点开查看。内置的「每日体检」工作流每天自动做一次同样的检查，开启了消息通知时会把发现的问题推送给你。</p>
+
+  <h2 id="doctor-cleanup">数据清理</h2>
+  <p>同一页会列出数据库里重复和用不到的数据，没有时不显示。点开一行可以看到前 30 条的名称，勾选后点 <span class="ui">清理</span>，确认后在后台进行，结果见 <span class="ui">任务记录</span>。只有管理员手动点了才会清理。网盘里的文件和本地影片都不会动。</p>
+  <table>
+    <tr><th>内容</th><th>说明</th><th>默认勾选</th></tr>
+    <tr><td>重复的影片记录</td><td>同一个文件在同一部作品或同一集里记了多次。合并成一条，播放进度、字幕和整理记录一起转过去；正在播放的先跳过</td><td>是</td></tr>
+    <tr><td>重复的整理记录</td><td>同一个文件有多条未完成的记录，保留最新的一条</td><td>是</td></tr>
+    <tr><td>分享直连的残留、用不到的网盘文件缓存</td><td>扫描时记下、现在没有影片使用的文件信息</td><td>是</td></tr>
+    <tr><td>数据库里的字幕</td><td>搬到 <code>.strm</code> 旁边，不会丢失</td><td>是</td></tr>
+    <tr><td>用不到的图片、用不到的媒体信息、过期的登录</td><td>图片会连同缓存文件一起删除</td><td>是</td></tr>
+    <tr><td>网盘账号已移除的影片</td><td>账号已经从 Meridian 删除，其他账号里也没有同一个文件，无法播放。播放进度和生成的 STRM 会一起删除</td><td>否</td></tr>
+    <tr><td>没有片源的作品和剧集</td><td>一个文件都没有，也没有人收藏、订阅或求片</td><td>否</td></tr>
+    <tr><td>影片已不在库里的整理记录</td><td>清理后不能再撤销这些整理</td><td>否</td></tr>
+  </table>
 </section>
 
 <!-- ================= update ================= -->

@@ -43,6 +43,8 @@ pub const TOPIC_PROBE_BATCH: &str = "media.probe_batch";
 pub const TOPIC_SUBTITLE_FILL: &str = "media.subtitle_fill";
 /// Makes every subtitle of the library a local file; only ever queued by an administrator.
 pub const TOPIC_SUBTITLE_DOWNLOAD: &str = "media.subtitle_download";
+/// Clears duplicate and leftover rows; only ever queued by an administrator.
+pub const TOPIC_DATABASE_CLEANUP: &str = "system.database_cleanup";
 /// Checks every share-ingested link, then cleans up the ones expired long enough.
 pub const TOPIC_SHARE_PATROL: &str = "share.patrol";
 /// Removes what selected expired shares put into the library.
@@ -590,6 +592,7 @@ fn job_payload<T: serde::de::DeserializeOwned>(job: &OutboxJobRecord) -> Result<
     serde_json::from_value(job.payload.clone()).map_err(|err| format!("任务参数无效：{err}"))
 }
 
+#[allow(clippy::too_many_lines)]
 async fn execute_topic(
     state: &AppState,
     job: &OutboxJobRecord,
@@ -633,6 +636,12 @@ async fn execute_topic(
             serde_json::to_value(report)
         }
         TOPIC_SUBTITLE_DOWNLOAD => run_subtitle_download(state, progress, cancel).await?,
+        TOPIC_DATABASE_CLEANUP => {
+            let request: crate::database_cleanup::CleanupRequest = job_payload(job)?;
+            serde_json::to_value(
+                crate::database_cleanup::run(state, &request.kinds, progress, cancel).await,
+            )
+        }
         TOPIC_REIDENTIFY_LOGS => {
             return run_reidentify_job(state, job, progress, cancel)
                 .await
@@ -702,7 +711,7 @@ async fn run_subtitle_download(
 ) -> Result<serde_json::Result<Value>, String> {
     let report = state
         .media_pipeline
-        .store_subtitles_locally(progress, Some(cancel))
+        .store_subtitles_locally(true, progress, Some(cancel))
         .await
         .map_err(|err| err.to_string())?;
     Ok(serde_json::to_value(report))

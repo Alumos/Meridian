@@ -3,9 +3,9 @@
 use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
 use meridian_db::{
-    NodeExecutionRecord, RunLogRecord, SaveWorkflowParams, WORKFLOW_RUN_DELETABLE_STATUSES,
-    WorkflowRecord, WorkflowRepo, WorkflowRunRecord, WorkflowRunStats,
-    WorkflowRunWithWorkflowRecord,
+    CleanupCount, EnqueueOutboxParams, NodeExecutionRecord, OutboxJobRecord, RunLogRecord,
+    SaveWorkflowParams, WORKFLOW_RUN_DELETABLE_STATUSES, WorkflowRecord, WorkflowRepo,
+    WorkflowRunRecord, WorkflowRunStats, WorkflowRunWithWorkflowRecord,
 };
 use meridian_workflow::{GraphDefinition, NodeDescriptor};
 use serde::{Deserialize, Serialize};
@@ -14,8 +14,10 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::auth_middleware::AdminUser;
+use crate::database_cleanup::{self, CleanupRequest};
 use crate::doctor::{DoctorReport, run_doctor};
 use crate::error::ApiError;
+use crate::outbox_worker;
 use crate::response::{ApiSuccess, RequestId};
 use crate::routes::records::{
     CleanupRecordsRequest, CleanupRecordsResponse, DeleteRecordsRequest, DeleteRecordsResponse,
@@ -523,4 +525,45 @@ pub async fn doctor(
     _admin: AdminUser,
 ) -> ApiSuccess<DoctorReport> {
     ApiSuccess::ok(run_doctor(&state).await, request_id)
+}
+
+/// `GET /api/v1/doctor/cleanup`: how many duplicate and leftover rows the database holds.
+pub async fn scan_database(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    _admin: AdminUser,
+) -> Result<ApiSuccess<Vec<CleanupCount>>, ApiError> {
+    let found = database_cleanup::scan(&state)
+        .await
+        .map_err(|e| ApiError::from_db(&e, &request_id))?;
+    Ok(ApiSuccess::ok(found, request_id))
+}
+
+/// `POST /api/v1/doctor/cleanup`: queues removing the chosen kinds.
+pub async fn clean_database(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    _admin: AdminUser,
+    Json(request): Json<CleanupRequest>,
+) -> Result<ApiSuccess<OutboxJobRecord>, ApiError> {
+    if request.kinds.is_empty() {
+        return Err(ApiError::bad_request(
+            "NOTHING_SELECTED",
+            "请先选择要清理的内容",
+            &request_id,
+        ));
+    }
+    let job = outbox_worker::enqueue(
+        &state,
+        EnqueueOutboxParams {
+            topic: outbox_worker::TOPIC_DATABASE_CLEANUP,
+            dedupe_key: Some("all"),
+            payload: &json!(request),
+            max_attempts: 1,
+            delay_secs: 0,
+        },
+    )
+    .await
+    .map_err(|e| ApiError::from_db(&e, &request_id))?;
+    Ok(ApiSuccess::ok(job, request_id))
 }

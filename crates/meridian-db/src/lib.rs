@@ -5,6 +5,7 @@ pub mod acquisitions;
 pub mod assistant;
 pub mod bootstrap;
 pub mod borrowed_copies;
+pub mod cleanup;
 pub mod cloud_drives;
 pub mod collections;
 pub mod config_backup;
@@ -49,6 +50,7 @@ pub use assistant::{
 };
 pub use bootstrap::{BootstrapOutcome, BootstrapP115Input, BootstrapParams, bootstrap_instance};
 pub use borrowed_copies::{BorrowRepo, BorrowedCopy};
+pub use cleanup::{CleanupCount, CleanupKind, CleanupRepo, DuplicateFile};
 pub use cloud_drives::{
     CloudDriveRecord, CloudDriveRepo, DRIVE_DRIVER_PREFIX, DRIVE_HANDLE_START, DriveFootprint,
     DriveNode, drive_instance_id,

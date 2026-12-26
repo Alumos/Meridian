@@ -499,13 +499,15 @@ impl MediaPipelineService {
 
     /// Makes every subtitle of the library a local file: moves the texts the database holds,
     /// then downloads those still only in the drive. What is local already is left alone, so
-    /// it can be stopped and run again at any time.
+    /// it can be stopped and run again at any time. Without `download` only the texts are moved.
     pub async fn store_subtitles_locally(
         &self,
+        download: bool,
         progress: &watch::Sender<TaskProgress>,
         cancel: Option<&AtomicBool>,
     ) -> Result<SubtitleDownloadReport, MediaError> {
-        let rows = SubtitleRepo::list_storable(&self.db_pool).await?;
+        let mut rows = SubtitleRepo::list_storable(&self.db_pool).await?;
+        rows.retain(|row| download || row.in_database);
         let mut report = SubtitleDownloadReport::default();
         let mut failures_in_a_row = 0;
         let mut done = 0;
@@ -922,7 +924,7 @@ mod tests {
         std::fs::rename(&root, &away).unwrap();
         std::fs::write(&root, "in the way").unwrap();
         let report = service
-            .store_subtitles_locally(&progress, None)
+            .store_subtitles_locally(true, &progress, None)
             .await
             .unwrap();
         assert_eq!((report.moved, report.failed_count), (0, 2));
@@ -931,7 +933,7 @@ mod tests {
         std::fs::remove_file(&root).unwrap();
         std::fs::rename(&away, &root).unwrap();
         let report = service
-            .store_subtitles_locally(&progress, None)
+            .store_subtitles_locally(true, &progress, None)
             .await
             .unwrap();
         assert_eq!((report.moved, report.downloaded), (2, 0));
@@ -942,7 +944,7 @@ mod tests {
         assert_eq!(read(&beside("zh-TW.srt")), "the user's own");
         assert_eq!(read(&beside("2.zh-TW.srt")), legacy[1]);
         let again = service
-            .store_subtitles_locally(&progress, None)
+            .store_subtitles_locally(true, &progress, None)
             .await
             .unwrap();
         assert_eq!(
@@ -1024,7 +1026,7 @@ mod tests {
             .unwrap();
         assert_eq!(texts().await, ["mine"]);
         service
-            .store_subtitles_locally(&progress, None)
+            .store_subtitles_locally(true, &progress, None)
             .await
             .unwrap();
         service.place_subtitles(file_id, &moved).await.unwrap();
@@ -1071,7 +1073,7 @@ mod tests {
         );
         // Asked for, the fetched one is kept too.
         let report = service
-            .store_subtitles_locally(&progress, None)
+            .store_subtitles_locally(true, &progress, None)
             .await
             .unwrap();
         assert_eq!((report.downloaded, report.failed_count), (1, 0));

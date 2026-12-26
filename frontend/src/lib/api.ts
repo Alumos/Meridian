@@ -3524,6 +3524,35 @@ export function fetchDoctor() {
   return request<DoctorReport>('/api/v1/doctor')
 }
 
+export type CleanupKind =
+  | 'duplicate_files'
+  | 'unplayable_files'
+  | 'empty_works'
+  | 'duplicate_logs'
+  | 'stale_logs'
+  | 'share_leftovers'
+  | 'unused_nodes'
+  | 'subtitle_texts'
+  | 'unused_images'
+  | 'unused_probes'
+  | 'expired_sessions'
+
+export interface CleanupCount {
+  kind: CleanupKind
+  /** Removing it loses something that may still be wanted. */
+  needs_review: boolean
+  count: number
+  samples: string[]
+}
+
+export function fetchDatabaseCleanup() {
+  return request<CleanupCount[]>('/api/v1/doctor/cleanup')
+}
+
+export function startDatabaseCleanup(kinds: CleanupKind[]) {
+  return postJson<OutboxJobRecord>('/api/v1/doctor/cleanup', { kinds })
+}
+
 
 export interface PluginThemeSpec {
   button_style: 'default' | 'anime' | 'cyber' | 'minimal'

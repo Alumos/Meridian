@@ -29,6 +29,7 @@
 - 图形字幕（PGS、VobSub 等）在转码时烧录：请求带 `subtitle_stream_index`，`args.rs` 的 `Burn` 改用 `-filter_complex`，在色调映射之后叠加。核显流水线里只上传字幕图，缩放和叠加都由 `overlay_vaapi` 完成，画面不能 `hwdownload` 回内存；驱动不支持叠加时按原有的失败回退改走软件转码。必须传 `-canvas_size`：探测不到 PGS 画布时 ffmpeg 会拿视频尺寸代替，4K 片的字幕会缩到左上角。`/session` 的 `transcode.burns_subtitles` 告诉客户端可以这样请求；网页播放器还没有接。
 - 外挂字幕的读取、下载都在 `crates/meridian-media/src/subtitle_files.rs`。正文只存一份，就在 `.strm` 旁边，影院、Emby 接口和外部媒体服务器都读它；不要再加数据库或 `<data_dir>` 里的副本。路径记在 `media_subtitles.local_path`，`fetched_at` 不为空才表示文件是当前这条字幕的内容。本地影片自带的字幕（没有网盘编号、不是生成的）只读原文件，绝不改名、覆盖或删除；AI 字幕没有别的来源，即使关了导出也要写。
 - `media_subtitles.content` 只剩旧版本留下的正文：不为空时优先读它，由手动任务搬成文件、读回核对后清空，任何新代码都不能再往里写。
+- 数据清理（系统体检页，`meridian-db/src/cleanup.rs`、`meridian-server/src/database_cleanup.rs`）只由管理员手动触发，不能加进默认工作流。每类只有一条判定，统计和删除共用；任务走 `MAIN_LANE`，和扫描、整理不会同时跑。新增引用图片、`storage_nodes` 或 `media_files` 的字段时，要同时加进对应判定和测试 `cleanup_removes_leftovers_and_nothing_in_use`（空库，`MERIDIAN_CLEANUP_TEST_DATABASE_URL`），否则会删掉在用的数据。与库内影片 SHA-1 相同的节点不能删，换号播放靠它。
 - 批量下载只有两个入口：新入库（「伴生字幕」开关，默认开）和管理员手动点「下载到本地」（`POST /api/v1/media/download-subtitles`，不看开关）。每条停 2 秒，连续失败 5 条就停；分享直连的不批量下载，每条都要申请一次分享直链。「STRM 补写」默认每天运行，只能移动已下载的字幕，不能触发下载或搬数据库正文，否则所有用户都会自动跑全库。下载任务走单独的 `TRICKLE_LANE`，不堵 AI 字幕和秒传。
 - 扫描按大小和网盘文件 ID 判断同名字幕是否换过，换过就重新下载，`origin = 'generated'` 的不动。写出的路径要记进整理日志的 `generated_local_paths`，撤销和删除靠它清理。
 - 转码器回环拉 115 时不跟随 302，由 `transcode/relay.rs` 转发：同一文件只保留一条上游连接，新请求先结束旧的。ffmpeg 拖动时先开新连接再关旧连接，115 会重置同一直链上并行的读取。

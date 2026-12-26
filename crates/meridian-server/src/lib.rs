@@ -9,6 +9,7 @@ pub mod cloud_drive;
 pub mod collections;
 pub mod config_backup;
 pub mod danmaku;
+pub mod database_cleanup;
 pub mod diag_logs;
 pub mod doctor;
 pub mod embedded_subtitle;
@@ -545,6 +546,10 @@ fn workflow_routes() -> Router<AppState> {
     use routes::workflows as wf;
     Router::new()
         .route("/doctor", get(wf::doctor))
+        .route(
+            "/doctor/cleanup",
+            get(wf::scan_database).post(wf::clean_database),
+        )
         .route(
             "/workflows",
             get(wf::list_workflows).post(wf::create_workflow),

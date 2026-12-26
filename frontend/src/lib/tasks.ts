@@ -24,6 +24,7 @@ export const TOPIC_LABELS: Record<string, string> = {
   'media.refresh_metadata': '刷新元数据',
   'media.subtitle_fill': '补齐简中字幕',
   'media.subtitle_download': '下载字幕到本地',
+  'system.database_cleanup': '数据清理',
   'organize.reidentify': '重新识别',
   'organize.rollback': '撤回整理',
   'plugin.task': '插件定时任务',
@@ -70,6 +71,9 @@ export function useTaskEvents() {
       subscribeServerEvents({
         onOutboxUpdated: (job) => {
           if (job.status === 'succeeded') void queryClient.invalidateQueries({ queryKey: ['cinema', 'home'] })
+          if (job.topic === 'system.database_cleanup' && ['succeeded', 'dead_letter', 'cancelled'].includes(job.status)) {
+            void queryClient.invalidateQueries({ queryKey: ['database-cleanup'] })
+          }
           if (job.topic === 'library.delete' && ['succeeded', 'dead_letter', 'cancelled'].includes(job.status)) {
             void queryClient.invalidateQueries({ queryKey: ['library-preview'] })
             void queryClient.invalidateQueries({ queryKey: ['cinema', 'home'] })

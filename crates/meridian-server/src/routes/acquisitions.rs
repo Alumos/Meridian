@@ -76,6 +76,7 @@ pub async fn delete_acquisitions(
 /// One resource channel: a search plugin and how automatic downloads use it.
 #[derive(Debug, Serialize)]
 pub struct ChannelView {
+    pub instance_id: Uuid,
     pub name: String,
     #[serde(flatten)]
     pub config: ChannelConfig,
@@ -139,6 +140,7 @@ async fn channel_views(
         .list
         .into_iter()
         .map(|c| ChannelView {
+            instance_id: c.inst.id,
             name: c.inst.display_name,
             spent: spent.remove(&Some(c.config.slug.clone())).unwrap_or(0),
             config: c.config,
@@ -160,14 +162,23 @@ pub async fn acquire_subscription(
     Ok(ApiSuccess::ok(report, request_id))
 }
 
-/// `POST /api/v1/discover/resources/search` asks every search plugin about one title.
+/// Body of `POST /api/v1/discover/resources/search`.
+#[derive(Debug, Deserialize)]
+pub struct SearchRequest {
+    #[serde(flatten)]
+    pub media: MediaQuery,
+    /// Only this channel; all of them without it.
+    pub instance_id: Option<Uuid>,
+}
+
+/// `POST /api/v1/discover/resources/search` asks the search plugins about one title.
 pub async fn search_resources(
     State(state): State<AppState>,
     RequestId(request_id): RequestId,
     _admin: AdminUser,
-    Json(q): Json<MediaQuery>,
+    Json(req): Json<SearchRequest>,
 ) -> Result<ApiSuccess<Vec<SourceResults>>, ApiError> {
-    let results = search_media(&state, &q, None)
+    let results = search_media(&state, &req.media, req.instance_id)
         .await
         .map_err(|msg| ApiError::bad_request("SEARCH_FAILED", msg, &request_id))?;
     Ok(ApiSuccess::ok(results, request_id))

@@ -44,6 +44,7 @@ import {
   reviewMediaRequest,
   subscribeServerEvents,
   type AcquisitionRecord,
+  type BrowseSource,
   type DiscoverChartItem,
   type MediaRequestRecord,
   type SessionUserInfo,
@@ -63,15 +64,39 @@ function useLastPageClamp(page: number, total: number, loaded: boolean, setPage:
 
 type DiscoverTab = 'charts' | 'subscriptions' | 'calendar' | 'requests'
 
-const CHART_OPTIONS = [
-  { id: 'trending_all', label: '本周综合热门' },
-  { id: 'trending_movie', label: '热门电影' },
-  { id: 'trending_tv', label: '热门剧集' },
-  { id: 'top_rated_movie', label: '高分口碑电影' },
-  { id: 'anime', label: '热门动画' },
-  { id: 'bangumi_rank', label: 'Bangumi 排行' },
-  { id: 'discover', label: '条件筛选' },
+interface ChartGroup {
+  id: string
+  label: string
+  charts: { id: string; label: string }[]
+}
+
+const CHART_GROUPS: ChartGroup[] = [
+  {
+    id: 'trending',
+    label: '热门榜单',
+    charts: [
+      { id: 'trending_all', label: '本周综合热门' },
+      { id: 'trending_movie', label: '热门电影' },
+      { id: 'trending_tv', label: '热门剧集' },
+      { id: 'top_rated_movie', label: '高分口碑电影' },
+      { id: 'anime', label: '热门动画' },
+    ],
+  },
+  { id: 'bangumi', label: 'Bangumi', charts: [{ id: 'bangumi_rank', label: '排行' }] },
+  { id: 'discover', label: '条件筛选', charts: [{ id: 'discover', label: '条件筛选' }] },
 ]
+
+/** A plugin named after a group, such as `Bangumi 新番日历`, adds to it; others get their own. */
+function chartGroups(sources: BrowseSource[]): ChartGroup[] {
+  const groups = CHART_GROUPS.map((g) => ({ ...g, charts: [...g.charts] }))
+  for (const source of sources) {
+    const charts = source.categories.map((c) => ({ id: `plugin:${source.instance_id}:${c.id}`, label: c.name }))
+    const group = groups.find((g) => source.name.toLowerCase().startsWith(g.label.toLowerCase()))
+    if (group) group.charts.push(...charts)
+    else groups.push({ id: source.instance_id, label: source.name, charts })
+  }
+  return groups
+}
 
 function subscriptionStateMeta(state: string) {
   switch (state) {
@@ -114,10 +139,18 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
   const [resourceItem, setResourceItem] = useState<DiscoverChartItem | null>(null)
   const isAdmin = user.role === 'super_admin'
 
+  const openChart = (id: string) => {
+    setSubmittedSearch('')
+    setSearchInput('')
+    setPage(1)
+    setCursors([])
+    setChart(id)
+  }
+
   const pluginChart = !submittedSearch && chart.startsWith('plugin:')
   const browseSources = useQuery({ queryKey: ['discover', 'browse-sources'], queryFn: fetchBrowseSources })
-  const chartOptions = [...CHART_OPTIONS, ...(browseSources.data?.sources ?? []).flatMap((source) =>
-    source.categories.map((category) => ({ id: `plugin:${source.instance_id}:${category.id}`, label: `${source.name} · ${category.name}` })))]
+  const groups = chartGroups(browseSources.data?.sources ?? [])
+  const group = groups.find((g) => g.charts.some((c) => c.id === chart)) ?? groups[0]
   const cursor = pluginChart ? cursors[page - 1] : undefined
   const chartParams = submittedSearch
     ? { q: submittedSearch }
@@ -372,29 +405,12 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
         {activeTab === 'charts' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-              {chartOptions.map((opt) => {
-                const active = chart === opt.id && !submittedSearch
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setSubmittedSearch('')
-                      setSearchInput('')
-                      setPage(1)
-                      setCursors([])
-                      setChart(opt.id)
-                    }}
-                    className="cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors"
-                    style={{
-                      backgroundColor: active ? 'var(--mrd-accent)' : 'var(--mrd-bg-subtle)',
-                      color: active ? '#ffffff' : 'var(--mrd-text-secondary)',
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
+              <Segmented
+                label="榜单来源"
+                value={submittedSearch ? '' : group.id}
+                options={groups.map((g) => ({ value: g.id, label: g.label }))}
+                onChange={(id) => openChart(groups.find((g) => g.id === id)?.charts[0].id ?? chart)}
+              />
               {submittedSearch && (
                 <span
                   className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium"
@@ -428,18 +444,40 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
                 }}
               />
             )}
-            {!submittedSearch && chart === 'bangumi_rank' && (
-              <div className="w-32">
-                <GlassSelect
-                  size="sm"
-                  ariaLabel="年份"
-                  value={bangumiYear}
-                  options={YEAR_OPTIONS}
-                  onChange={(v) => {
-                    setPage(1)
-                    setBangumiYear(v)
-                  }}
-                />
+            {!submittedSearch && group.charts.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {group.charts.map((c) => {
+                  const active = chart === c.id
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => openChart(c.id)}
+                      className="cursor-pointer rounded-full px-3 py-1.5 text-xs font-medium transition-colors"
+                      style={{
+                        backgroundColor: active ? 'var(--mrd-accent-soft)' : 'var(--mrd-bg-subtle)',
+                        color: active ? 'var(--mrd-accent)' : 'var(--mrd-text-secondary)',
+                      }}
+                    >
+                      {c.label}
+                    </button>
+                  )
+                })}
+                {chart === 'bangumi_rank' && (
+                  <div className="w-32">
+                    <GlassSelect
+                      size="sm"
+                      ariaLabel="年份"
+                      value={bangumiYear}
+                      options={YEAR_OPTIONS}
+                      onChange={(v) => {
+                        setPage(1)
+                        setBangumiYear(v)
+                      }}
+                    />
+                  </div>
+                )}
               </div>
             )}
 

@@ -1,13 +1,16 @@
 import { useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import { AnimatePresence } from 'motion/react'
 import { Button, LinkButton } from './Button'
 import { Dialog } from './Dialog'
+import { GlassSelect, type GlassSelectOption } from './GlassSelect'
 import { ArrowLeftIcon, CheckIcon, FilmIcon } from './Icons'
 import { ShareReceiveModal } from './ShareReceiveModal'
 import { errorText } from '../lib/format'
 import {
+  fetchResourceChannels,
   formatBytes,
+  formatRelativeTime,
   previewRapidResource,
   searchResources,
   takeResource,
@@ -33,6 +36,33 @@ function unlockCost(r: FoundRelease) {
   const points = r.extra?.unlock_points
   if (r.extra?.unlocked || points === undefined) return 0
   return points
+}
+
+type ReleaseSort = 'newest' | 'oldest' | 'name' | 'name_desc'
+
+const NAME_SORTS: GlassSelectOption[] = [
+  { value: 'name', label: '文件名 A–Z' },
+  { value: 'name_desc', label: '文件名 Z–A' },
+]
+const SORTS: GlassSelectOption[] = [
+  { value: 'newest', label: '最新发布' },
+  { value: 'oldest', label: '最早发布' },
+  ...NAME_SORTS,
+]
+/** For channels that name no dates. */
+const UNDATED_SORTS: GlassSelectOption[] = [{ value: 'newest', label: '默认顺序' }, ...NAME_SORTS]
+
+const byName = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
+
+/** Releases whose name fits the title stay ahead of the others; undated ones come last by time. */
+function sortReleases(releases: FoundRelease[], sort: ReleaseSort) {
+  const down = sort === 'oldest' || sort === 'name' ? 1 : -1
+  return [...releases].sort((a, b) => {
+    if (a.matched !== b.matched) return a.matched ? -1 : 1
+    if (sort === 'name' || sort === 'name_desc') return down * byName.compare(a.title, b.title)
+    if (!a.published_at || !b.published_at) return Number(!a.published_at) - Number(!b.published_at)
+    return down * (Date.parse(a.published_at) - Date.parse(b.published_at))
+  })
 }
 
 interface PickerTarget {
@@ -63,19 +93,43 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
   const [pickerError, setPickerError] = useState<string | null>(null)
   const [previewingKey, setPreviewingKey] = useState<string | null>(null)
 
-  const searchQuery = useQuery({
-    queryKey: ['resource-search', item.media_kind, item.tmdb_id, item.title],
-    queryFn: () =>
-      searchResources({
-        kind: item.media_kind,
-        tmdb_id: item.tmdb_id || null,
-        title: item.title,
-        original_title: item.original_title,
-        year: item.release_year,
-      }),
-    staleTime: 5 * 60_000,
-    retry: false,
+  const [channelId, setChannelId] = useState<string | null>(null)
+  const [sort, setSort] = useState<ReleaseSort>('newest')
+
+  const channelsQuery = useQuery({ queryKey: ['discover', 'channels'], queryFn: fetchResourceChannels })
+  // Each channel on its own, so that a slow site does not hold up the others.
+  const channels = useQueries({
+    queries: (channelsQuery.data ?? []).map((c) => ({
+      queryKey: ['resource-search', c.instance_id, item.media_kind, item.tmdb_id, item.title],
+      queryFn: () =>
+        searchResources({
+          instance_id: c.instance_id,
+          kind: item.media_kind,
+          tmdb_id: item.tmdb_id || null,
+          title: item.title,
+          original_title: item.original_title,
+          year: item.release_year,
+        }),
+      staleTime: 5 * 60_000,
+      retry: false,
+    })),
+    combine: (results) =>
+      results.map((r, i) => ({
+        id: channelsQuery.data?.[i]?.instance_id ?? '',
+        name: channelsQuery.data?.[i]?.name ?? '',
+        pending: r.isPending,
+        releases: r.data?.[0]?.releases ?? [],
+        error: r.data?.[0]?.error ?? (r.isError ? errorText(r.error, '搜索失败') : null),
+      })),
   })
+  // Settles on the first channel to find the title, and stays there while others come in.
+  const found = channels.find((c) => c.releases.some((r) => r.matched))
+  if (channelId === null && found) setChannelId(found.id)
+  const channel =
+    channels.find((c) => c.id === channelId) ??
+    (channels.some((c) => c.pending) ? undefined : (channels.find((c) => c.releases.length > 0) ?? channels[0]))
+  const dated = channel?.releases.some((r) => r.published_at) ?? true
+  const releases = channel ? sortReleases(channel.releases, sort) : []
 
   const takeMutation = useMutation({
     mutationFn: (args: { key: string; instanceId: string; release: FoundRelease; selectedFiles?: string[] }) => {
@@ -158,8 +212,6 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
     },
   })
 
-  const sources = searchQuery.data ?? []
-  const total = sources.reduce((n, s) => n + s.releases.length, 0)
   const busy = takeMutation.isPending || previewMutation.isPending
 
   function take(key: string, instanceId: string, release: FoundRelease) {
@@ -255,6 +307,32 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
               >
                 清空
               </Button>
+            </div>
+          </div>
+        ) : channels.length > 0 ? (
+          <div className="flex items-center gap-2 max-[389px]:flex-wrap">
+            <div className="min-w-0 flex-1 max-[389px]:basis-full sm:max-w-64">
+              <GlassSelect
+                size="sm"
+                ariaLabel="渠道"
+                placeholder="搜索中…"
+                value={channel?.id ?? ''}
+                options={channels.map((c) => ({
+                  value: c.id,
+                  label: c.name,
+                  badge: c.pending ? '…' : c.error && c.releases.length === 0 ? '失败' : String(c.releases.length),
+                }))}
+                onChange={setChannelId}
+              />
+            </div>
+            <div className="ml-auto w-32 shrink-0 max-[389px]:w-full">
+              <GlassSelect
+                size="sm"
+                ariaLabel="排序"
+                value={!dated && sort === 'oldest' ? 'newest' : sort}
+                options={dated ? SORTS : UNDATED_SORTS}
+                onChange={(v) => setSort(v as ReleaseSort)}
+              />
             </div>
           </div>
         ) : null
@@ -365,121 +443,109 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
             })}
           </ul>
         </div>
-      ) : searchQuery.isPending ? (
+      ) : channelsQuery.isError || channelsQuery.data?.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 py-10 text-xs" style={{ color: 'var(--mrd-text-tertiary)' }}>
+          <p>{channelsQuery.isError ? errorText(channelsQuery.error, '搜索失败') : '没有开启的搜索插件'}</p>
+          <LinkButton variant="tonal" size="sm" to="/plugins">
+            去插件中心
+          </LinkButton>
+        </div>
+      ) : !channel || channel.pending ? (
         <div className="space-y-2">
           {[0, 1, 2, 3].map((i) => (
             <div key={i} className="h-14 animate-pulse rounded-2xl" style={{ backgroundColor: 'var(--mrd-bg-subtle)' }} />
           ))}
         </div>
-      ) : searchQuery.isError ? (
-        <div className="flex flex-col items-center gap-3 py-10 text-xs" style={{ color: 'var(--mrd-text-tertiary)' }}>
-          <p>{errorText(searchQuery.error, '搜索失败')}</p>
-          <LinkButton variant="tonal" size="sm" to="/plugins">
-            去插件中心
-          </LinkButton>
-        </div>
       ) : (
-        <div className="space-y-5">
-          {total === 0 && sources.every((s) => !s.error) && (
-            <p className="py-10 text-center text-xs" style={{ color: 'var(--mrd-text-tertiary)' }}>
-              没有找到资源
+        <>
+          {(channel.error || releases.length === 0) && (
+            <p
+              className={`text-center text-xs ${releases.length === 0 ? 'py-10' : 'pb-3'}`}
+              style={{ color: 'var(--mrd-text-tertiary)' }}
+            >
+              {channel.error ?? '没有找到资源'}
             </p>
           )}
-          {sources
-            .filter((s) => s.releases.length > 0 || s.error)
-            .map((src) => (
-              <section key={src.instance_id}>
-                <div className="mb-2 flex items-baseline justify-between gap-3 text-xs">
-                  <span className="font-semibold">{src.name}</span>
-                  {src.error ? (
-                    <span className="truncate" style={{ color: 'var(--mrd-text-tertiary)' }} title={src.error}>
-                      {src.error}
+          <ul className="space-y-1.5">
+            {releases.map((r) => {
+              const key = `${channel.id}:${r.id}`
+              const cost = unlockCost(r)
+              const state = rowState[key]
+              const pending = (takeMutation.isPending && takeMutation.variables?.key === key) || previewingKey === key
+              const expandable = isExpandableRapidCandidate(r)
+              const fileCount = typeof r.extra?.file_count === 'number' ? r.extra.file_count : null
+              const facts = [
+                r.size_bytes ? formatBytes(r.size_bytes) : null,
+                fileCount && fileCount > 1 ? `${fileCount} 集` : null,
+                r.resolution,
+                r.subtitle,
+                r.seeders != null && !isShare(r) && !isRapid(r) ? `${r.seeders} 做种` : null,
+                r.published_at ? formatRelativeTime(r.published_at, 30) : null,
+              ].filter(Boolean)
+              return (
+                <li
+                  key={key}
+                  className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5"
+                  style={{ backgroundColor: 'var(--mrd-bg-subtle)', opacity: r.matched ? 1 : 0.55 }}
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="break-all text-xs font-medium">
+                      {r.title}
+                    </p>
+                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style={{ color: 'var(--mrd-text-tertiary)' }}>
+                      <span
+                        className="rounded-md px-1.5 py-px font-medium"
+                        style={
+                          isShare(r) || isRapid(r)
+                            ? { backgroundColor: 'var(--mrd-accent-soft)', color: 'var(--mrd-accent)' }
+                            : { backgroundColor: 'var(--mrd-bg-popover)' }
+                        }
+                      >
+                        {isRapid(r) ? '115 秒传' : isShare(r) ? '115' : '磁力'}
+                      </span>
+                      {facts.map((f) => (
+                        <span key={f}>{f}</span>
+                      ))}
+                      {cost !== 0 && <span style={{ color: 'var(--mrd-warning)' }}>{cost ?? '未标明'} 积分</span>}
+                    </p>
+                    {state?.error && (
+                      <p className="mt-1 text-[11px]" style={{ color: 'var(--mrd-text-secondary)' }}>
+                        {state.error}
+                      </p>
+                    )}
+                  </div>
+                  {state?.done ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium" style={{ color: 'var(--mrd-success)' }}>
+                      <CheckIcon size={13} />
+                      {state.done}
                     </span>
                   ) : (
-                    <span style={{ color: 'var(--mrd-text-tertiary)' }}>{src.releases.length}</span>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => take(key, channel.id, r)}
+                    >
+                      {pending
+                        ? '加载中…'
+                        : armed === key
+                          ? cost === null
+                            ? '确认解锁'
+                            : `确认解锁 ${cost} 积分`
+                          : expandable
+                            ? '选集转存'
+                            : isRapid(r)
+                              ? '秒传'
+                              : isShare(r)
+                                ? '入库'
+                                : '下载'}
+                    </Button>
                   )}
-                </div>
-                <ul className="space-y-1.5">
-                  {src.releases.map((r) => {
-                    const key = `${src.instance_id}:${r.id}`
-                    const cost = unlockCost(r)
-                    const state = rowState[key]
-                    const pending = (takeMutation.isPending && takeMutation.variables?.key === key) || previewingKey === key
-                    const expandable = isExpandableRapidCandidate(r)
-                    const fileCount = typeof r.extra?.file_count === 'number' ? r.extra.file_count : null
-                    const facts = [
-                      r.size_bytes ? formatBytes(r.size_bytes) : null,
-                      fileCount && fileCount > 1 ? `${fileCount} 集` : null,
-                      r.resolution,
-                      r.subtitle,
-                      r.seeders != null && !isShare(r) && !isRapid(r) ? `${r.seeders} 做种` : null,
-                    ].filter(Boolean)
-                    return (
-                      <li
-                        key={key}
-                        className="flex items-center gap-3 rounded-2xl px-3.5 py-2.5"
-                        style={{ backgroundColor: 'var(--mrd-bg-subtle)', opacity: r.matched ? 1 : 0.55 }}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="line-clamp-2 break-all text-xs font-medium" title={r.title}>
-                            {r.title}
-                          </p>
-                          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]" style={{ color: 'var(--mrd-text-tertiary)' }}>
-                            <span
-                              className="rounded-md px-1.5 py-px font-medium"
-                              style={
-                                isShare(r) || isRapid(r)
-                                  ? { backgroundColor: 'var(--mrd-accent-soft)', color: 'var(--mrd-accent)' }
-                                  : { backgroundColor: 'var(--mrd-bg-popover)' }
-                              }
-                            >
-                              {isRapid(r) ? '115 秒传' : isShare(r) ? '115' : '磁力'}
-                            </span>
-                            {facts.map((f) => (
-                              <span key={f}>{f}</span>
-                            ))}
-                            {cost !== 0 && <span style={{ color: 'var(--mrd-warning)' }}>{cost ?? '未标明'} 积分</span>}
-                          </p>
-                          {state?.error && (
-                            <p className="mt-1 text-[11px]" style={{ color: 'var(--mrd-text-secondary)' }}>
-                              {state.error}
-                            </p>
-                          )}
-                        </div>
-                        {state?.done ? (
-                          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium" style={{ color: 'var(--mrd-success)' }}>
-                            <CheckIcon size={13} />
-                            {state.done}
-                          </span>
-                        ) : (
-                          <Button
-                            variant="primary"
-                            size="sm"
-                            disabled={busy}
-                            onClick={() => take(key, src.instance_id, r)}
-                          >
-                            {pending
-                              ? '加载中…'
-                              : armed === key
-                                ? cost === null
-                                  ? '确认解锁'
-                                  : `确认解锁 ${cost} 积分`
-                                : expandable
-                                  ? '选集转存'
-                                  : isRapid(r)
-                                    ? '秒传'
-                                    : isShare(r)
-                                      ? '入库'
-                                      : '下载'}
-                          </Button>
-                        )}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </section>
-            ))}
-        </div>
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
 
       <AnimatePresence>

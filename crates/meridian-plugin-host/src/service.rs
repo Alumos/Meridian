@@ -17,6 +17,8 @@ use meridian_plugin_sdk::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use time::format_description::well_known::{Rfc2822, Rfc3339};
+use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 use wasmtime::Store;
 use wasmtime::component::Instance;
@@ -144,9 +146,25 @@ pub struct ResourceCandidate {
     pub resolution: Option<String>,
     #[serde(default)]
     pub subtitle: Option<String>,
+    /// When the site published it: RFC 3339 in UTC, so that strings sort by time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published_at: Option<String>,
     /// Plugin-defined details, e.g. `unlock_points` and `unlocked` for paid shares.
     #[serde(default, skip_serializing_if = "Value::is_null")]
     pub extra: Value,
+}
+
+/// Reads the RFC 2822 date of an RSS feed or an RFC 3339 one.
+fn utc_time(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    OffsetDateTime::parse(raw, &Rfc3339)
+        .or_else(|_| OffsetDateTime::parse(raw, &Rfc2822))
+        .ok()?
+        .to_offset(UtcOffset::UTC)
+        .replace_nanosecond(0)
+        .ok()?
+        .format(&Rfc3339)
+        .ok()
 }
 
 impl ResourceCandidate {
@@ -170,6 +188,10 @@ impl ResourceCandidate {
             share_code: c.share_code.filter(|s| !s.trim().is_empty()),
             resolution: c.resolution,
             subtitle: c.subtitle_tag,
+            published_at: extra
+                .get("published")
+                .and_then(Value::as_str)
+                .and_then(utc_time),
             extra,
         }
     }
@@ -1501,5 +1523,27 @@ impl PluginRuntimeService {
                 text: c.text,
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::utc_time;
+
+    #[test]
+    fn feed_dates_become_utc() {
+        for raw in [
+            "Sat, 17 Oct 2026 23:42:46 +0800",
+            "Sat, 17 Oct 2026 15:42:46 -0000",
+            "2026-10-17T23:42:46+08:00",
+            "2026-10-17T15:42:46.253Z",
+        ] {
+            assert_eq!(
+                utc_time(raw).as_deref(),
+                Some("2026-10-17T15:42:46Z"),
+                "{raw}"
+            );
+        }
+        assert_eq!(utc_time("昨天"), None);
     }
 }

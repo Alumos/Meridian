@@ -17,10 +17,10 @@ use meridian_core::{
 use meridian_db::{
     AcquisitionRepo, AiEpisodeTranslationPatch, AiSeasonTranslationPatch,
     AiTranslationUpdateParams, CloudDriveRepo, CloudMediaFileForStrm, DRIVE_HANDLE_START,
-    LibraryRecord, MediaEpisodeRecord, MediaItemDetail, MediaRepo, NewOrganizeLogParams,
-    NewSubtitleParams, OrganizeLogRecord, OrganizeRepo, PgPool, PresetRepo, RecognitionRuleRepo,
-    SecretRepo, StorageAccountSummary, StorageAndLibraryRepo, SubtitleRepo, SystemSettingsRepo,
-    UpsertMediaFileParams, UpsertMediaItemParams, UpsertStorageNodeParams,
+    LibraryRecord, MediaEpisodeRecord, MediaFileRecord, MediaItemDetail, MediaRepo,
+    NewOrganizeLogParams, NewSubtitleParams, OrganizeLogRecord, OrganizeRepo, PgPool, PresetRepo,
+    RecognitionRuleRepo, SecretRepo, StorageAccountSummary, StorageAndLibraryRepo, SubtitleRepo,
+    SystemSettingsRepo, UpsertMediaFileParams, UpsertMediaItemParams, UpsertStorageNodeParams,
 };
 use meridian_storage::{LocalFsService, P115FsService, ProtectedCidSet, StoragePool};
 use serde::{Deserialize, Serialize};
@@ -75,9 +75,9 @@ use crate::scrape::tmdb::{
     ScrapedEpisode, ScrapedMediaDetails, ScraperConfig, TmdbClient, TmdbEpisodeGroupDetail,
 };
 use crate::stored::StoredSlot;
-use crate::subtitle::plan_subtitles;
+use crate::subtitle::{PlannedSubtitle, export_file_names, plan_subtitles};
 
-const STORAGE_PATHS_KEY: &str = "storage_paths";
+pub(crate) const STORAGE_PATHS_KEY: &str = "storage_paths";
 const SCRAPER_SETTINGS_KEY: &str = "scraper_settings";
 const TMDB_SECRET_PURPOSE: &str = "tmdb_api_key";
 const AI_RECOGNITION_SETTINGS_KEY: &str = "ai_recognition";
@@ -550,6 +550,8 @@ pub struct MediaPipelineService {
     tmdb_cache: TmdbCache,
     storage_paths_cache: Arc<arc_swap::ArcSwapOption<StoragePathsConfig>>,
     storage_paths_fill: Arc<tokio::sync::Mutex<()>>,
+    /// Held while a subtitle is fetched ahead of use, so that only one is at a time.
+    pub(crate) subtitle_download: Arc<Mutex<()>>,
 }
 
 impl MediaPipelineService {
@@ -578,6 +580,7 @@ impl MediaPipelineService {
             tmdb_cache: Arc::default(),
             storage_paths_cache: Arc::default(),
             storage_paths_fill: Arc::default(),
+            subtitle_download: Arc::default(),
         }
     }
 
@@ -921,6 +924,7 @@ impl MediaPipelineService {
                 report.written_nfo +=
                     write_backfill_nfo(&self.local_fs, row, &work_dir, &file_stem)?;
             }
+            self.export_subtitles(row.media_file_id, &strm_path).await?;
         }
 
         if let Some(tx) = progress {
@@ -1804,6 +1808,7 @@ impl MediaPipelineService {
         }
         if let Some(file_id) = log.media_file_id {
             MediaRepo::delete_media_file_and_orphans(&self.db_pool, file_id).await?;
+            self.remove_subtitle_files(&[file_id]).await;
         }
         Ok(())
     }
@@ -3088,19 +3093,7 @@ impl MediaPipelineService {
                 && cand_sha.eq_ignore_ascii_case(ex_sha)
             {
                 tx.rollback().await.map_err(meridian_db::DbError::from)?;
-                // Re-scanning the same physical file backfills sidecar subtitles found since the first pass.
-                if input.storage_node_id.is_some()
-                    && input.storage_node_id == existing.storage_node_id
-                    && !input.companion_subtitles.is_empty()
-                {
-                    let mut sub_tx = self
-                        .db_pool
-                        .begin()
-                        .await
-                        .map_err(meridian_db::DbError::from)?;
-                    attach_sidecar_subtitles_tx(&mut sub_tx, existing.id, input).await?;
-                    sub_tx.commit().await.map_err(meridian_db::DbError::from)?;
-                }
+                self.refresh_sidecars(existing, input).await?;
                 return self
                     .record_skipped_existing(
                         existing_log_id,
@@ -3125,6 +3118,7 @@ impl MediaPipelineService {
             .admits()
             {
                 tx.rollback().await.map_err(meridian_db::DbError::from)?;
+                self.refresh_sidecars(existing, input).await?;
                 let msg = format!(
                     "现有版本评分 {} 占优或已达止洗线（候选得分 {}），跳过替换",
                     existing.washing_score, washing.score
@@ -3335,15 +3329,18 @@ impl MediaPipelineService {
                 )?;
             }
 
+            // Subtitles in a drive are looked after once the video is stored (`queue_subtitles`).
             if storage_paths.export_subtitles {
-                for sub in &input.companion_subtitles {
-                    if sub.is_text_subtitle
-                        && sub.within_size_limit
-                        && let Some(ref local_sub) = sub.local_path
+                let local_subs = planned_sidecars(input);
+                let names = export_file_names(
+                    &rendered.file_stem,
+                    local_subs.iter().map(|(p, _)| (p.language, p.format)),
+                );
+                for ((_, sub), name) in local_subs.iter().zip(names) {
+                    if let Some(ref local_sub) = sub.local_path
                         && let Ok(sub_bytes) = std::fs::read(local_sub)
                     {
-                        let dest_sub =
-                            work_dir.join(format!("{}.{}", rendered.file_stem, sub.extension));
+                        let dest_sub = work_dir.join(name);
                         if self
                             .local_fs
                             .atomic_write_if_changed(&dest_sub, &sub_bytes)
@@ -3466,6 +3463,13 @@ impl MediaPipelineService {
                 &rollback_payload,
             )
             .await?;
+        if input.storage_account_id.is_some() && !input.companion_subtitles.is_empty() {
+            self.queue_subtitles(
+                media_file.id,
+                PathBuf::from(&effective_display_target),
+                false,
+            );
+        }
 
         Ok((
             OrganizeItemOutcome::new(
@@ -3481,6 +3485,47 @@ impl MediaPipelineService {
             .with_audit(Some(final_audit)),
             Some(media_file.id),
         ))
+    }
+
+    /// Re-scanning an indexed file picks up sidecar subtitles added or replaced since.
+    pub(crate) async fn refresh_sidecars(
+        &self,
+        existing: &MediaFileRecord,
+        input: &MediaCandidateInput,
+    ) -> Result<(), MediaError> {
+        let in_drive = input.storage_account_id.is_some();
+        let same_file = if in_drive {
+            input.storage_node_id.is_some() && input.storage_node_id == existing.storage_node_id
+        } else {
+            input.full_path == existing.local_or_strm_path
+        };
+        if !same_file || input.companion_subtitles.is_empty() {
+            return Ok(());
+        }
+        let before = SubtitleRepo::list_for_file(&self.db_pool, existing.id).await?;
+        let mut tx = self
+            .db_pool
+            .begin()
+            .await
+            .map_err(meridian_db::DbError::from)?;
+        let changed = attach_sidecar_subtitles_tx(&mut tx, existing.id, input).await?;
+        tx.commit().await.map_err(meridian_db::DbError::from)?;
+        if changed > 0 && in_drive {
+            // One that was local and lost its text to a replaced file is fetched again at once.
+            let after = SubtitleRepo::list_for_file(&self.db_pool, existing.id).await?;
+            let replaced = after.iter().any(|now| {
+                now.fetched_at.is_none()
+                    && before
+                        .iter()
+                        .any(|b| b.id == now.id && b.fetched_at.is_some())
+            });
+            self.queue_subtitles(
+                existing.id,
+                PathBuf::from(&existing.local_or_strm_path),
+                replaced,
+            );
+        }
+        Ok(())
     }
 
     /// Works upgrades were fetched for within the time their downloads take to be organized.
@@ -6156,42 +6201,49 @@ fn summarize_series_totals(
     )
 }
 
-/// Records a video's eligible sidecar text subtitles (`FR-05`); content is fetched lazily on first use.
-async fn attach_sidecar_subtitles_tx(
-    tx: &mut meridian_db::Transaction<'_, meridian_db::Postgres>,
-    media_file_id: Uuid,
-    input: &MediaCandidateInput,
-) -> Result<(), meridian_db::DbError> {
-    let eligible_subs: Vec<&CompanionSubtitle> = input
+/// A video's eligible sidecar text subtitles in display order.
+fn planned_sidecars(input: &MediaCandidateInput) -> Vec<(PlannedSubtitle, &CompanionSubtitle)> {
+    let eligible: Vec<&CompanionSubtitle> = input
         .companion_subtitles
         .iter()
         .filter(|s| s.is_text_subtitle && s.within_size_limit)
         .collect();
-    let planned_subs = plan_subtitles(
+    plan_subtitles(
         &input.file_name,
-        eligible_subs.iter().map(|s| s.file_name.as_str()),
-    );
-    let subtitle_rows: Vec<NewSubtitleParams<'_>> = planned_subs
+        eligible.iter().map(|s| s.file_name.as_str()),
+    )
+    .into_iter()
+    .filter_map(|plan| {
+        let sub = eligible.iter().find(|s| s.file_name == plan.file_name)?;
+        Some((plan, *sub))
+    })
+    .collect()
+}
+
+/// Records a video's eligible sidecar text subtitles (`FR-05`) and returns how many are new or
+/// changed; content is fetched lazily on first use.
+async fn attach_sidecar_subtitles_tx(
+    tx: &mut meridian_db::Transaction<'_, meridian_db::Postgres>,
+    media_file_id: Uuid,
+    input: &MediaCandidateInput,
+) -> Result<u64, meridian_db::DbError> {
+    let planned = planned_sidecars(input);
+    let rows: Vec<NewSubtitleParams<'_>> = planned
         .iter()
-        .filter_map(|plan| {
-            let sub = eligible_subs
-                .iter()
-                .find(|s| s.file_name == plan.file_name)?;
-            Some(NewSubtitleParams {
-                file_name: &plan.file_name,
-                format: plan.format,
-                language: plan.language,
-                label: &plan.label,
-                is_default: plan.is_default,
-                sort_order: plan.sort_order,
-                size_bytes: i64::try_from(sub.size_bytes).unwrap_or(i64::MAX),
-                remote_id: sub.remote_id.as_deref(),
-                pickcode: sub.pickcode.as_deref(),
-                local_path: sub.local_path.as_deref(),
-            })
+        .map(|(plan, sub)| NewSubtitleParams {
+            file_name: &plan.file_name,
+            format: plan.format,
+            language: plan.language,
+            label: &plan.label,
+            is_default: plan.is_default,
+            sort_order: plan.sort_order,
+            size_bytes: i64::try_from(sub.size_bytes).unwrap_or(i64::MAX),
+            remote_id: sub.remote_id.as_deref(),
+            pickcode: sub.pickcode.as_deref(),
+            local_path: sub.local_path.as_deref(),
         })
         .collect();
-    SubtitleRepo::insert_for_file_tx(tx, media_file_id, &subtitle_rows).await
+    SubtitleRepo::insert_for_file_tx(tx, media_file_id, &rows).await
 }
 
 #[cfg(test)]

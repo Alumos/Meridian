@@ -440,6 +440,10 @@ fn media_routes() -> Router<AppState> {
         )
         .route("/media/scan", post(routes::media::trigger_media_scan))
         .route("/media/sync-strm", post(routes::media::sync_strm_exports))
+        .route(
+            "/media/download-subtitles",
+            post(routes::media::download_subtitles),
+        )
         .route("/media/parse-preview", post(routes::media::parse_preview))
         .route("/media/search", get(routes::media::search_media))
         .route("/media/{id}", get(routes::media::get_media_detail))

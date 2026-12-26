@@ -18,6 +18,7 @@ pub mod scrape;
 pub mod skip;
 mod stored;
 pub mod subtitle;
+pub mod subtitle_files;
 pub mod subtitle_fill;
 
 pub use delete::MediaDeleteReport;

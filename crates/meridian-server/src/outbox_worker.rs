@@ -41,6 +41,8 @@ pub const TOPIC_P115_UPLOAD: &str = "p115.upload";
 pub const TOPIC_PROBE_BATCH: &str = "media.probe_batch";
 /// Fills a title's missing Simplified Chinese subtitles through a translation plugin.
 pub const TOPIC_SUBTITLE_FILL: &str = "media.subtitle_fill";
+/// Makes every subtitle of the library a local file; only ever queued by an administrator.
+pub const TOPIC_SUBTITLE_DOWNLOAD: &str = "media.subtitle_download";
 /// Checks every share-ingested link, then cleans up the ones expired long enough.
 pub const TOPIC_SHARE_PATROL: &str = "share.patrol";
 /// Removes what selected expired shares put into the library.
@@ -61,21 +63,41 @@ const SLOW_TOPICS: &[&str] = &[
     TOPIC_P115_RAPID,
 ];
 
+/// Downloads that go on for hours at a gentle pace, in a lane where nothing waits for them.
+const TRICKLE_TOPICS: &[&str] = &[TOPIC_SUBTITLE_DOWNLOAD];
+
+/// [`SLOW_TOPICS`] and [`TRICKLE_TOPICS`].
+const SIDE_TOPICS: &[&str] = &[
+    TOPIC_SUBTITLE_FILL,
+    TOPIC_SHARE_PATROL,
+    TOPIC_SHARE_CONVERT,
+    TOPIC_P115_RAPID,
+    TOPIC_SUBTITLE_DOWNLOAD,
+];
+
 /// Which jobs one worker loop claims.
 #[derive(Clone, Copy)]
 struct Lane {
     worker_id: &'static str,
-    /// `true` claims only [`SLOW_TOPICS`], `false` everything else.
-    slow: bool,
+    topics: &'static [&'static str],
+    /// `true` claims only `topics`, `false` everything else.
+    inside: bool,
 }
 
 const MAIN_LANE: Lane = Lane {
     worker_id: WORKER_ID,
-    slow: false,
+    topics: SIDE_TOPICS,
+    inside: false,
 };
 const SLOW_LANE: Lane = Lane {
     worker_id: "meridian-server-outbox-slow-1",
-    slow: true,
+    topics: SLOW_TOPICS,
+    inside: true,
+};
+const TRICKLE_LANE: Lane = Lane {
+    worker_id: "meridian-server-outbox-trickle-1",
+    topics: TRICKLE_TOPICS,
+    inside: true,
 };
 
 const fn default_true() -> bool {
@@ -306,24 +328,26 @@ pub fn spawn_outbox_worker(state: AppState, mut shutdown_rx: watch::Receiver<boo
             }
         }
 
-        // The slow lane is not woken by enqueue signals; it polls, which is quick enough
+        // The side lanes are not woken by enqueue signals; they poll, which is quick enough
         // for jobs that run for minutes.
-        let slow_state = state.clone();
-        let mut slow_shutdown = shutdown_rx.clone();
-        tokio::spawn(async move {
-            loop {
-                if *slow_shutdown.borrow() {
-                    break;
+        for lane in [SLOW_LANE, TRICKLE_LANE] {
+            let state = state.clone();
+            let mut shutdown = shutdown_rx.clone();
+            tokio::spawn(async move {
+                loop {
+                    if *shutdown.borrow() {
+                        break;
+                    }
+                    if drain_due_jobs(&state, &shutdown, lane).await {
+                        continue;
+                    }
+                    tokio::select! {
+                        _ = shutdown.changed() => {}
+                        () = tokio::time::sleep(WORKER_POLL_INTERVAL) => {}
+                    }
                 }
-                if drain_due_jobs(&slow_state, &slow_shutdown, SLOW_LANE).await {
-                    continue;
-                }
-                tokio::select! {
-                    _ = slow_shutdown.changed() => {}
-                    () = tokio::time::sleep(WORKER_POLL_INTERVAL) => {}
-                }
-            }
-        });
+            });
+        }
 
         let notifier = state.event_bus.outbox_notifier();
         loop {
@@ -359,8 +383,8 @@ async fn drain_due_jobs(state: &AppState, shutdown_rx: &watch::Receiver<bool>, l
         state.db.pool(),
         lane.worker_id,
         1,
-        SLOW_TOPICS,
-        lane.slow,
+        lane.topics,
+        lane.inside,
     )
     .await
     {
@@ -608,6 +632,7 @@ async fn execute_topic(
                 crate::subtitle_fill::run(state, item.media_item_id, progress, cancel).await?;
             serde_json::to_value(report)
         }
+        TOPIC_SUBTITLE_DOWNLOAD => run_subtitle_download(state, progress, cancel).await?,
         TOPIC_REIDENTIFY_LOGS => {
             return run_reidentify_job(state, job, progress, cancel)
                 .await
@@ -668,6 +693,19 @@ async fn execute_topic(
     summary
         .map(|summary| (summary, None))
         .map_err(|err| format!("任务结果序列化失败：{err}"))
+}
+
+async fn run_subtitle_download(
+    state: &AppState,
+    progress: &watch::Sender<TaskProgress>,
+    cancel: &AtomicBool,
+) -> Result<serde_json::Result<Value>, String> {
+    let report = state
+        .media_pipeline
+        .store_subtitles_locally(progress, Some(cancel))
+        .await
+        .map_err(|err| err.to_string())?;
+    Ok(serde_json::to_value(report))
 }
 
 async fn run_library_delete_job(

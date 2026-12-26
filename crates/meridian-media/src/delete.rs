@@ -194,6 +194,7 @@ impl MediaPipelineService {
         .await?;
         report.organize_logs = count;
         remove_embedded_subtitle_cache(Path::new(&paths.cache_images_dir), &file_ids);
+        self.remove_subtitle_files(&file_ids).await;
         for sha in purged {
             match self
                 .image_store

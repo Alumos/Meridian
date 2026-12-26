@@ -17,7 +17,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::state::AppState;
-use crate::subtitles::{readable, subtitle_response, subtitle_text};
+use crate::subtitles::{readable, subtitle_response};
 
 /// How a fill job ended: `Ok(Some(reason))` when it skipped the video.
 type Finished = Option<Result<Option<String>, String>>;
@@ -124,7 +124,9 @@ async fn stored_chinese(
     else {
         return Ok(None);
     };
-    let text = subtitle_text(state, file, sub)
+    let text = state
+        .media_pipeline
+        .subtitle_text(file, sub)
         .await
         .map_err(|err| err.to_string())?;
     Ok(Some(subtitle_response(sub, "vtt", &text)))

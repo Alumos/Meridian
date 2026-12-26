@@ -959,7 +959,13 @@ fn is_unchanged_base(
         && companions
             .iter()
             .filter(|sub| sub.within_size_limit)
-            .all(|sub| fp.subtitle_names.contains(&sub.file_name))
+            .all(|sub| {
+                fp.subtitles.get(&sub.file_name).is_some_and(|known| {
+                    known.generated
+                        || (i64::try_from(sub.size_bytes).ok() == Some(known.size_bytes)
+                            && sub.remote_id == known.remote_id)
+                })
+            })
 }
 
 fn is_unchanged_p115(
@@ -1109,6 +1115,7 @@ fn find_matching_file_nfo(video_name: &str, files: &[LocalEntry]) -> Option<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use meridian_db::IndexedSubtitle;
 
     fn share_source(ids: Vec<String>) -> ShareScanSource {
         ShareScanSource {
@@ -1267,7 +1274,7 @@ mod tests {
             size_bytes: 42,
             sha1: None,
             updated_at: OffsetDateTime::UNIX_EPOCH,
-            subtitle_names: HashSet::new(),
+            subtitles: HashMap::new(),
         };
         let indexed = HashMap::from([
             ("share:test:4".into(), fp.clone()),
@@ -1446,7 +1453,7 @@ mod tests {
             size_bytes: 0,
             sha1: None,
             updated_at: mtime,
-            subtitle_names: HashSet::new(),
+            subtitles: HashMap::new(),
         };
         let mut indexed = HashMap::from([(path.clone(), fp)]);
         let local_fs = LocalFsService::new(vec![root.clone()]);
@@ -1482,7 +1489,7 @@ mod tests {
             size_bytes: 1,
             sha1: Some("AA".into()),
             updated_at: OffsetDateTime::UNIX_EPOCH,
-            subtitle_names: HashSet::new(),
+            subtitles: HashMap::new(),
         };
         assert!(is_unchanged_p115(&fp, 1, Some("aa"), &[]));
         assert!(!is_unchanged_p115(&fp, 2, Some("aa"), &[]));
@@ -1490,7 +1497,30 @@ mod tests {
         assert!(!is_unchanged_p115(&fp, 1, None, &[]));
         let graphic = build_companion("new.sup", 1, None, None, None);
         assert!(is_unchanged_p115(&fp, 1, Some("aa"), &[graphic]));
-        let sub = build_companion("new.srt", 1, None, None, None);
-        assert!(!is_unchanged_p115(&fp, 1, Some("aa"), &[sub]));
+        let sub = build_companion("new.srt", 1, Some("7".into()), None, None);
+        assert!(!is_unchanged_p115(
+            &fp,
+            1,
+            Some("aa"),
+            std::slice::from_ref(&sub)
+        ));
+
+        // Known by name only counts while it is still the same file.
+        let known = |size_bytes, remote_id: Option<&str>, generated| {
+            let mut fp = fp.clone();
+            fp.subtitles.insert(
+                "new.srt".into(),
+                IndexedSubtitle {
+                    size_bytes,
+                    remote_id: remote_id.map(str::to_owned),
+                    generated,
+                },
+            );
+            is_unchanged_p115(&fp, 1, Some("aa"), std::slice::from_ref(&sub))
+        };
+        assert!(known(1, Some("7"), false));
+        assert!(!known(2, Some("7"), false));
+        assert!(!known(1, Some("8"), false));
+        assert!(known(99, None, true));
     }
 }

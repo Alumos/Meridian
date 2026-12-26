@@ -279,7 +279,7 @@ impl BuiltinNode {
             Kind::CleanupRecords => (
                 "system.cleanup_records",
                 "清理旧记录",
-                "删除超过指定天数、已经结束的任务记录、整理记录（已撤销、已去重、被跳过）和工作流运行记录。不会删除任何文件。",
+                "删除超过指定天数、已经结束的任务记录、整理记录（已撤销、已去重、被跳过）和工作流运行记录，以及已移出媒体库的影片留下的字幕缓存。不会删除影片文件。",
                 C::Control,
                 R::CpuCompute,
             ),
@@ -1403,6 +1403,9 @@ async fn cleanup_records(state: &AppState, days: u64) -> Result<ActionReport, St
     let runs = WorkflowRepo::cleanup_runs(pool, before)
         .await
         .map_err(|e| e.to_string())?;
+    if let Err(err) = state.media_pipeline.sweep_subtitle_files().await {
+        tracing::warn!(%err, "sweeping leftover subtitle files failed");
+    }
     Ok(ActionReport::new(
         format!("清理 {days} 天前的任务记录 {jobs} 条、整理记录 {logs} 条、运行记录 {runs} 条"),
         jobs + logs + runs,

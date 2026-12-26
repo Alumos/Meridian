@@ -466,7 +466,17 @@ pub struct IndexedFileFingerprint {
     pub size_bytes: i64,
     pub sha1: Option<String>,
     pub updated_at: OffsetDateTime,
-    pub subtitle_names: std::collections::HashSet<String>,
+    /// Known subtitles by file name.
+    pub subtitles: HashMap<String, IndexedSubtitle>,
+}
+
+/// A subtitle as it was when its video was last indexed.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct IndexedSubtitle {
+    pub size_bytes: i64,
+    pub remote_id: Option<String>,
+    /// Written by Meridian: no file in storage stands behind it.
+    pub generated: bool,
 }
 
 /// File facts captured when a share entry was deferred.
@@ -476,7 +486,22 @@ pub struct HandledShareFingerprint {
     pub sha1: Option<String>,
 }
 
-type FingerprintRow = (String, i64, Option<String>, OffsetDateTime, Vec<String>);
+type FingerprintRow = (
+    String,
+    i64,
+    Option<String>,
+    OffsetDateTime,
+    sqlx::types::Json<HashMap<String, IndexedSubtitle>>,
+);
+
+macro_rules! fingerprint_subtitles {
+    () => {
+        "coalesce(jsonb_object_agg(ms.file_name, jsonb_build_object( \
+             'size_bytes', ms.size_bytes, 'remote_id', ms.remote_id, \
+             'generated', ms.origin = 'generated')) \
+             FILTER (WHERE ms.file_name IS NOT NULL), '{}'::jsonb)"
+    };
+}
 
 fn collect_fingerprints(rows: Vec<FingerprintRow>) -> HashMap<String, IndexedFileFingerprint> {
     rows.into_iter()
@@ -487,7 +512,7 @@ fn collect_fingerprints(rows: Vec<FingerprintRow>) -> HashMap<String, IndexedFil
                     size_bytes,
                     sha1,
                     updated_at,
-                    subtitle_names: subtitles.into_iter().collect(),
+                    subtitles: subtitles.0,
                 },
             )
         })
@@ -531,17 +556,17 @@ impl MediaRepo {
         if remote_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows = sqlx::query_as::<_, (String, i64, Option<String>, OffsetDateTime, Vec<String>)>(
-            r"SELECT sn.remote_id, mf.size_bytes, btrim(mf.sha1), mf.updated_at,
-                     coalesce(array_agg(ms.file_name) FILTER (WHERE ms.file_name IS NOT NULL), ARRAY[]::text[])
-              FROM media_files mf
+        let rows = sqlx::query_as::<_, FingerprintRow>(concat!(
+            "SELECT sn.remote_id, mf.size_bytes, btrim(mf.sha1), mf.updated_at, ",
+            fingerprint_subtitles!(),
+            " FROM media_files mf
               JOIN storage_nodes sn ON sn.id = mf.storage_node_id
               LEFT JOIN media_subtitles ms ON ms.media_file_id = mf.id
               WHERE mf.is_current AND sn.account_id = $1 AND NOT sn.is_zero_byte_share
                 AND sn.remote_id = ANY($2)
               GROUP BY sn.remote_id, mf.size_bytes, mf.sha1, mf.updated_at
               ORDER BY mf.updated_at ASC",
-        )
+        ))
         .bind(account_id)
         .bind(remote_ids)
         .fetch_all(pool)
@@ -555,17 +580,17 @@ impl MediaRepo {
         account_id: Uuid,
         share_code: &str,
     ) -> Result<HashMap<String, IndexedFileFingerprint>, DbError> {
-        let rows = sqlx::query_as::<_, (String, i64, Option<String>, OffsetDateTime, Vec<String>)>(
-            r"SELECT sn.remote_id, mf.size_bytes, btrim(mf.sha1), mf.updated_at,
-                     coalesce(array_agg(ms.file_name) FILTER (WHERE ms.file_name IS NOT NULL), ARRAY[]::text[])
-              FROM media_files mf
+        let rows = sqlx::query_as::<_, FingerprintRow>(concat!(
+            "SELECT sn.remote_id, mf.size_bytes, btrim(mf.sha1), mf.updated_at, ",
+            fingerprint_subtitles!(),
+            " FROM media_files mf
               JOIN storage_nodes sn ON sn.id = mf.storage_node_id
               LEFT JOIN media_subtitles ms ON ms.media_file_id = mf.id
               WHERE mf.is_current AND sn.account_id = $1 AND sn.is_zero_byte_share
                 AND sn.share_code = $2 AND sn.share_valid
               GROUP BY sn.remote_id, mf.size_bytes, mf.sha1, mf.updated_at
               ORDER BY mf.updated_at ASC",
-        )
+        ))
         .bind(account_id)
         .bind(share_code)
         .fetch_all(pool)
@@ -605,15 +630,17 @@ impl MediaRepo {
     pub async fn list_indexed_local_fingerprints(
         pool: &PgPool,
     ) -> Result<HashMap<String, IndexedFileFingerprint>, DbError> {
-        let rows = sqlx::query_as::<_, (String, i64, Option<String>, OffsetDateTime, Vec<String>)>(
-            r"SELECT mf.local_or_strm_path, mf.size_bytes, NULL::text, mf.updated_at,
-                     coalesce(array_agg(ms.file_name) FILTER (WHERE ms.file_name IS NOT NULL), ARRAY[]::text[])
-              FROM media_files mf
+        let rows = sqlx::query_as::<_, FingerprintRow>(concat!(
+            "SELECT mf.local_or_strm_path, mf.size_bytes, NULL::text, mf.updated_at, ",
+            fingerprint_subtitles!(),
+            " FROM media_files mf
               LEFT JOIN media_subtitles ms ON ms.media_file_id = mf.id
               WHERE mf.is_current AND mf.storage_node_id IS NULL
               GROUP BY mf.local_or_strm_path, mf.size_bytes, mf.updated_at
               ORDER BY mf.updated_at ASC",
-        ).fetch_all(pool).await?;
+        ))
+        .fetch_all(pool)
+        .await?;
         Ok(collect_fingerprints(rows))
     }
 

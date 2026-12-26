@@ -1327,6 +1327,28 @@ pub async fn sync_strm_exports(
     Ok(ApiSuccess::ok(report, request_id))
 }
 
+/// `POST /api/v1/media/download-subtitles` queues making every subtitle of the library a local
+/// file, clearing the texts older versions kept in the database.
+pub async fn download_subtitles(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    _admin: AdminUser,
+) -> Result<ApiSuccess<OutboxJobRecord>, ApiError> {
+    let job = outbox_worker::enqueue(
+        &state,
+        EnqueueOutboxParams {
+            topic: outbox_worker::TOPIC_SUBTITLE_DOWNLOAD,
+            dedupe_key: Some("all"),
+            payload: &serde_json::json!({ "label": "已入库影片的字幕" }),
+            max_attempts: 1,
+            delay_secs: 0,
+        },
+    )
+    .await
+    .map_err(|err| ApiError::from_db(&err, &request_id))?;
+    Ok(ApiSuccess::ok(job, request_id))
+}
+
 pub(crate) fn describe_scan_task(
     req: &OrganizeScanRequest,
     cursor: Option<&ShareScanCursor>,

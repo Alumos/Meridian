@@ -235,7 +235,11 @@ async fn run_batch(
             )
             .await
             {
-                Ok(()) => report.converted += 1,
+                Ok(()) => {
+                    report.converted += 1;
+                    let path = file.local_or_strm_path.into();
+                    (state.media_pipeline).queue_subtitles(file.media_file_id, path, false);
+                }
                 Err(err) => report.failed.push(format!("{}：{err}", file.node_name)),
             }
         }
@@ -374,7 +378,7 @@ async fn convert_files(
     Ok(report)
 }
 
-/// Reads the sidecar subtitles of a share file into the database while the share still
+/// Stores the sidecar subtitles of a share file locally while the share still
 /// reaches them: only the video is saved into the drive, so afterwards they could not be
 /// read any more.
 async fn cache_subtitles(state: &AppState, media_file_id: Uuid) {
@@ -386,7 +390,7 @@ async fn cache_subtitles(state: &AppState, media_file_id: Uuid) {
         return;
     };
     for sub in subs.iter().filter(|s| s.fetched_at.is_none()) {
-        if let Err(err) = crate::subtitles::subtitle_text(state, &file, sub).await {
+        if let Err(err) = state.media_pipeline.subtitle_text(&file, sub).await {
             tracing::warn!(subtitle_id = %sub.id, %err, "share convert: caching subtitle failed");
         }
     }

@@ -13,6 +13,7 @@
 //! 4. The result is stored as the video's generated subtitle in the database.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -36,7 +37,7 @@ use uuid::Uuid;
 
 use crate::embedded_subtitle;
 use crate::state::AppState;
-use crate::subtitles::{readable, subtitle_text};
+use crate::subtitles::readable;
 
 /// Batches of one file sent to the plugin at the same time, unless its `concurrency`
 /// setting says otherwise (up to [`MAX_CONCURRENCY`]).
@@ -265,25 +266,33 @@ impl FileJob<'_> {
         let content = doc.render(&translations);
         let format = doc.output_format();
         let file_name = generated_file_name(&self.target.video_name, format);
-        SubtitleRepo::insert_generated(
-            pool,
-            self.target.media_file_id,
-            &GeneratedSubtitle {
-                file_name: &file_name,
-                format,
-                language: "zh-Hans",
-                label,
-                content: &content,
-            },
-        )
-        .await
-        .map_err(|err| err.to_string())?;
+        self.state
+            .media_pipeline
+            .store_generated_subtitle(
+                self.target.media_file_id,
+                &GeneratedSubtitle {
+                    file_name: &file_name,
+                    format,
+                    language: "zh-Hans",
+                    label,
+                    content: &content,
+                },
+            )
+            .await
+            .map_err(|err| err.to_string())?;
         if let Err(err) =
             SubtitleRepo::clear_translation_cache(pool, self.target.media_file_id).await
         {
             tracing::warn!(%err, "clearing translated subtitle lines failed");
         }
-        export_beside_strm(self.state, &file, format, &content).await;
+        if let Err(err) = self
+            .state
+            .media_pipeline
+            .export_subtitles(file.media_file_id, Path::new(&file.local_or_strm_path))
+            .await
+        {
+            tracing::warn!(file_id = %file.media_file_id, %err, "writing subtitle beside .strm failed");
+        }
         Ok(if label == LABEL_CONVERTED {
             Outcome::Converted
         } else {
@@ -301,7 +310,10 @@ impl FileJob<'_> {
     ) -> Result<Option<(ParsedSubtitle, SourceKind)>, String> {
         let mut parsed = Vec::new();
         for sub in subs {
-            let text = subtitle_text(self.state, file, sub)
+            let text = self
+                .state
+                .media_pipeline
+                .subtitle_text(file, sub)
                 .await
                 .map_err(|err| format!("读取外挂字幕失败：{err}"))?;
             if let Some(doc) = ParsedSubtitle::parse(&sub.format, &text) {
@@ -462,45 +474,6 @@ impl FileJob<'_> {
                 Err(err) => return Err(err.to_string()),
             }
         }
-    }
-}
-
-/// With the organizer's subtitle export on (as it checks: the export switch and its
-/// subtitle option), writes the stored subtitle next to the video's `.strm`
-/// as `{stem}.zh-CN.{format}`, for media servers that scan the `.strm` folder themselves.
-/// Only `.strm` files under the `.strm` root are written beside; deleting the video removes
-/// it with the other sidecars.
-async fn export_beside_strm(
-    state: &AppState,
-    file: &PlayableFileInfo,
-    format: &str,
-    content: &str,
-) {
-    let paths = match state.media_pipeline.load_storage_paths().await {
-        Ok(paths) if paths.external_export_enabled && paths.export_subtitles => paths,
-        Ok(_) => return,
-        Err(err) => {
-            tracing::warn!(%err, "reading storage paths failed");
-            return;
-        }
-    };
-    let strm_path = std::path::Path::new(&file.local_or_strm_path);
-    let root = paths.strm_root_dir.trim();
-    let is_strm = strm_path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("strm"));
-    let Some(stem) = strm_path.file_stem().and_then(|s| s.to_str()) else {
-        return;
-    };
-    if !is_strm || root.is_empty() || !strm_path.starts_with(root) {
-        return;
-    }
-    let target = strm_path.with_file_name(format!("{stem}.zh-CN.{format}"));
-    if let Err(err) = state
-        .local_fs
-        .atomic_write_if_changed(&target, content.as_bytes())
-    {
-        tracing::warn!(file_id = %file.media_file_id, %err, "writing subtitle beside .strm failed");
     }
 }
 

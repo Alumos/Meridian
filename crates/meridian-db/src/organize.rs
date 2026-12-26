@@ -942,6 +942,30 @@ impl OrganizeRepo {
             .collect())
     }
 
+    /// Lists a file written after organizing among those the media file's log generated, so
+    /// undo and deletion remove it too.
+    pub async fn add_generated_path(
+        pool: &PgPool,
+        media_file_id: Uuid,
+        path: &str,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            r"
+            UPDATE organize_logs
+            SET rollback_payload = jsonb_set(
+                    rollback_payload, '{generated_local_paths}',
+                    coalesce(rollback_payload -> 'generated_local_paths', '[]') || to_jsonb($2::text))
+            WHERE media_file_id = $1 AND status = 'indexed'
+              AND NOT coalesce(rollback_payload -> 'generated_local_paths' ? $2, FALSE)
+            ",
+        )
+        .bind(media_file_id)
+        .bind(path)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
     /// Marks a log `failed_retry` after a re-identification attempt failed, keeping its location
     /// fields so the next retry still knows where the file is.
     pub async fn mark_failed(pool: &PgPool, id: Uuid, message: &str) -> Result<(), DbError> {

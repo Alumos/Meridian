@@ -27,6 +27,9 @@
 - 转码分片缓存在 `<图片缓存目录>/transcode/<键>/<编号>.ts`（`transcode/cache.rs`），按「文件 id + 大小、转码方式、音轨、烧录的字幕、分辨率码率帧率」分目录，同参数的会话共用，重启后扫描接着用。改动 `args.rs` 里影响分片内容的参数时，必须调高 `cache::VERSION`，否则旧分片会和新分片混在一起播放。每轮 ffmpeg 先写带本轮前缀的文件，写完再改名进缓存，遇到已有的分片就停；在家观看（服务端判断或浏览器测得近）转到片尾，缓存满了或在外网只领先 48 秒。
 - 网页播放转码在 `crates/meridian-server/src/transcode/`。宿主机没有 ffmpeg，直跑 dev 服务时转码显示为不可用；要验证转码，按「本地验证成品编排」在容器里跑。`MERIDIAN_RENDER_DEVICE` 可指定 render 节点，默认按顺序逐个检测 `/dev/dri` 下的节点。
 - 图形字幕（PGS、VobSub 等）在转码时烧录：请求带 `subtitle_stream_index`，`args.rs` 的 `Burn` 改用 `-filter_complex`，在色调映射之后叠加。核显流水线里只上传字幕图，缩放和叠加都由 `overlay_vaapi` 完成，画面不能 `hwdownload` 回内存；驱动不支持叠加时按原有的失败回退改走软件转码。必须传 `-canvas_size`：探测不到 PGS 画布时 ffmpeg 会拿视频尺寸代替，4K 片的字幕会缩到左上角。`/session` 的 `transcode.burns_subtitles` 告诉客户端可以这样请求；网页播放器还没有接。
+- 外挂字幕的读取、下载和导出都在 `crates/meridian-media/src/subtitle_files.rs`。正文一律存成文件 `<data_dir>/subtitles/<影片文件 id>/<字幕 id>.<格式>`，写完读回核对才算数；AI 字幕同样直接写文件。`media_subtitles.content` 只剩旧版本留下的正文：不为空时优先读它，由手动任务搬成文件后清空，任何新代码都不能再往里写。
+- 字幕的批量下载只有两个入口：新入库（设置 `download_subtitles`，默认开）和管理员手动点「下载到本地」（`POST /api/v1/media/download-subtitles`）。每条停 2 秒，连续失败 5 条就停；分享直连的不批量下载，每条都要申请一次分享直链。「STRM 补写」默认每天运行，只能导出已在本地的字幕，不能触发下载，否则所有用户都会自动拉全库。下载任务走单独的 `TRICKLE_LANE`，不堵 AI 字幕和秒传。
+- 扫描按大小和网盘文件 ID 判断同名字幕是否换过，换过就重新下载，`origin = 'generated'` 的不动。写到 `.strm` 旁的路径要记进整理日志的 `generated_local_paths`，撤销和删除靠它清理；影片删除后遗留的字幕目录由 `cleanup_records` 清扫。
 - 转码器回环拉 115 时不跟随 302，由 `transcode/relay.rs` 转发：同一文件只保留一条上游连接，新请求先结束旧的。ffmpeg 拖动时先开新连接再关旧连接，115 会重置同一直链上并行的读取。
 - 网页影院的内封文字字幕由 `embedded_subtitle.rs` 按 MKV 的 Cues 逐句读，从播放位置开始，同一文件同时只读一条轨，读完存到 `<图片缓存目录>/subtitles/`。没读完时应答带 `X-Subtitle-Pending: 1`，前端（`subtitleTrack.ts`）隔几秒重取。读取用的 UA 必须和转码器的 `PROBE_USER_AGENT` 不同，否则两边会读到同一条直链。
 - 网页播放器界面用 ArtPlayer（`frontend/src/lib/artPlayer.ts`，播放时才加载）。字幕走浏览器原生字幕轨（`subtitleTrack.ts`），保留 ASS 的位置和样式；弹幕由 `DanmakuLayer.tsx` 画在 canvas 上，官方弹幕插件只提供开关和设置面板，不要把弹幕列表传给它：它每次都遍历全部弹幕，几万条时会卡。传给 ArtPlayer 的文字会当 HTML 插入，来自文件的名称必须先转义（`playerMenus.ts` 的 `escape`）。

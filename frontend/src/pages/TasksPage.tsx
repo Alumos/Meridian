@@ -108,6 +108,17 @@ function jobOutcome(job: OutboxJobRecord): string {
   if (job.topic === 'media.delete') return describeMediaDelete(r)
   if (job.topic === 'library.delete') return describeLibraryDelete(r)
   if (job.topic === 'media.subtitle_fill') return describeSubtitleFill(r)
+  if (job.topic === 'media.subtitle_download') {
+    return [
+      `下载 ${n('downloaded') ?? 0} 条`,
+      n('moved') ? `从数据库移出 ${n('moved')} 条` : null,
+      n('shares_skipped') ? `分享中 ${n('shares_skipped')} 条未下载` : null,
+      n('failed_count') ? `失败 ${n('failed_count')}` : null,
+      r.gave_up ? '连续失败，已提前结束' : null,
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  }
   if (job.topic === 'media.refresh_metadata') {
     const missing = [r.has_poster ? null : '海报', r.has_backdrop ? null : '背景'].filter(Boolean)
     return `更新 ${n('episodes') ?? 0} 集${missing.length ? ` · 仍缺${missing.join('、')}` : ''}`

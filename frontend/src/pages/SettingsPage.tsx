@@ -12,6 +12,7 @@ import { Switch } from '../components/Switch'
 import { errorText } from '../lib/format'
 import {
   applyUpdate,
+  downloadSubtitles,
   formatBytes,
   fetchAiModels,
   fetchAiSettings,
@@ -282,6 +283,12 @@ export function SettingsPage({ user }: { user: SessionUserInfo }) {
     },
   })
 
+  const downloadSubtitlesMutation = useMutation({
+    mutationFn: downloadSubtitles,
+    onSuccess: () => setSaveNotice({ kind: 'success', text: '已开始，进度见任务记录' }),
+    onError: (err) => setSaveNotice({ kind: 'error', text: errorText(err, '启动失败') }),
+  })
+
   const overview = overviewQuery.data
 
   function updateDraftField<K extends keyof StoragePathsConfig>(key: K, val: StoragePathsConfig[K]) {
@@ -357,6 +364,22 @@ export function SettingsPage({ user }: { user: SessionUserInfo }) {
                   placeholder={window.location.origin}
                   className="mrd-input mrd-input-sm font-mono"
                 />
+              </SettingRow>
+              <SwitchRow
+                label="入库后下载字幕到本地"
+                checked={pathsDraft.download_subtitles}
+                onChange={(v) => updateDraftField('download_subtitles', v)}
+              />
+              <SettingRow label="已入库影片的字幕">
+                <Button
+                  disabled={downloadSubtitlesMutation.isPending}
+                  onClick={() => {
+                    setSaveNotice(null)
+                    downloadSubtitlesMutation.mutate()
+                  }}
+                >
+                  下载到本地
+                </Button>
               </SettingRow>
               <SwitchRow
                 label="整理时自动生成 STRM 与元数据"

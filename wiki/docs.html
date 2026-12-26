@@ -191,7 +191,7 @@
   <p>左边是容器内路径，保持不变；在后台设置里填写路径时，填的都是容器内路径。</p>
   <div class="table-wrap"><table>
     <tr><th>容器内路径</th><th>用途</th><th>建议</th></tr>
-    <tr><td><code>/app/data</code></td><td>应用配置与加密主密钥 <code>master.key</code></td><td>必选，放固态盘，务必备份</td></tr>
+    <tr><td><code>/app/data</code></td><td>应用配置、下载到本地的字幕，以及加密主密钥 <code>master.key</code></td><td>必选，放固态盘，务必备份</td></tr>
     <tr><td><code>/app/cache</code></td><td>去重后的海报、剧照、缩略图、演员头像；转码好的分片，按 <a href="#players-transcode-cache">转码缓存</a> 的上限和保留时间自动清理</td><td>必选，可放机械盘</td></tr>
     <tr><td><code>/strm</code></td><td><code>.strm</code> 播放文件与随片 <code>.nfo</code>、字幕、海报</td><td>需要外部媒体服务器扫库时使用</td></tr>
     <tr><td><code>/media</code></td><td>NAS 本地影视根目录</td><td>管理本地影视或硬链接整理时使用；属主不会被修改</td></tr>
@@ -339,7 +339,7 @@
   <p>再选择执行模式：</p>
   <ul>
     <li><span class="ui">模拟预览</span>：只看识别结果，不改动任何文件。第一次使用强烈建议先跑一遍。</li>
-    <li>扫描目录时，未变化的已入库视频不会占用每批的处理名额，不需要额外设置。新发现的外挂字幕会让对应视频重新进入处理。</li>
+    <li>扫描目录时，未变化的已入库视频不会占用每批的处理名额，不需要额外设置。新发现的外挂字幕，或者同名但换了文件的字幕，会让对应视频重新进入处理，字幕内容随之更新。</li>
     <li><span class="ui">正式入库</span>：识别并加入媒体库，文件按各媒体库的 <a href="#libraries-mode">整理方式</a> 处理；认不出的文件按设置放进未识别目录。</li>
   </ul>
   <p>扫描进度会实时显示在 <a href="#tasks">任务记录</a> 页面，结果在 <a href="#organize">入库与整理</a> 查看。</p>
@@ -391,9 +391,19 @@
   <ol class="steps">
     <li><strong>开启生成</strong>进入 <span class="ui">系统与凭据库</span> → <span class="ui">存储与 STRM</span>，打开 <span class="ui">整理时自动生成 STRM 与元数据</span>。Meridian 会把 <code>.strm</code>、<code>.nfo</code>、字幕和海报写入 <code>/strm</code>。</li>
     <li><strong>填写 STRM 访问地址</strong>填外部媒体服务器访问 Meridian 用的地址，例如 <code>http://192.168.1.10:8080</code>（NAS 的局域网 IP 加部署时的访问端口）。播放器读到 <code>.strm</code> 后会请求这个地址，再由 Meridian 跳转到 115 直链。留空时写入 <code>http://127.0.0.1:8080</code>，只有和 Meridian 处在同一网络环境的程序才能访问。</li>
-    <li><strong>重写已有文件</strong>修改地址后点击 <span class="ui">为已入库影片生成</span>，已有的 <code>.strm</code> 会按新地址重写。</li>
+    <li><strong>重写已有文件</strong>修改地址后点击 <span class="ui">为已入库影片生成</span>，已有的 <code>.strm</code> 会按新地址重写，已下载到本地的字幕也会补写到旁边。</li>
     <li><strong>挂载给媒体服务器</strong>把主机上的 STRM 目录挂载进 Emby/Jellyfin 容器，新建媒体库指向它。</li>
   </ol>
+  <p>字幕写在 <code>.strm</code> 旁边，文件名带语言，例如 <code>{视频名}.zh-CN.srt</code>；同一语言有多条时，从第二条起加序号，例如 <code>{视频名}.2.zh-CN.srt</code>。支持 SRT、ASS / SSA 和 WebVTT。网盘里的字幕要先<a href="#players-subtitles">下载到本地</a>，会比 <code>.strm</code> 晚一些出现；网盘里的原文件不改名。</p>
+
+  <h2 id="players-subtitles">外挂字幕</h2>
+  <p>和视频放在一起的 SRT、ASS / SSA、WebVTT 字幕随影片入库，正文以文件形式存在 <code>/app/data/subtitles</code>。内置影院和 Emby / Jellyfin 客户端选用字幕时，由 Meridian 从本地发给播放器；本地还没有的，当场从网盘取一次并存下来。</p>
+  <ul>
+    <li><span class="ui">系统与凭据库</span> → <span class="ui">存储与 STRM</span> 里的 <span class="ui">入库后下载字幕到本地</span> 默认打开，新入库影片的字幕由后台逐条下载。关闭后，第一次选用时才下载。</li>
+    <li>已经在库里的影片，点 <span class="ui">已入库影片的字幕</span> 旁的 <span class="ui">下载到本地</span> 统一补齐，进度见 <a href="#tasks">任务记录</a>。为避免触发 115 风控，每条之间会停顿，片库大时需要较长时间；连续失败时自动停下，再点一次会接着处理剩下的。</li>
+    <li>分享直连的影片不会批量下载，在播放时选用过的字幕才存到本地。</li>
+    <li>网盘里同名的字幕换了文件，下次扫描后重新下载。</li>
+  </ul>
 
   <h2 id="players-codec">编码兼容</h2>
   <p>Emby 客户端、Infuse 和外部播放器始终是原画直连，能不能放取决于播放器自己的解码能力。网页影院优先直连，浏览器放不了时由 Meridian 转码。</p>
@@ -654,7 +664,7 @@
 <section id="tasks" data-title="任务记录">
   <div class="crumb">日常使用</div>
   <h1>任务记录</h1>
-  <p class="lead">入口：侧边栏 <span class="ui">任务记录</span>（仅管理员）。查看扫描整理、批量重新识别与撤回、STRM 补写、分享转存、刷新元数据、定时插件任务，以及「补全媒体信息」等系统或自建工作流的实时进度和历史结果，也包括从 Emby 客户端删除影视资源的记录。</p>
+  <p class="lead">入口：侧边栏 <span class="ui">任务记录</span>（仅管理员）。查看扫描整理、批量重新识别与撤回、STRM 补写、下载字幕到本地、分享转存、刷新元数据、定时插件任务，以及「补全媒体信息」等系统或自建工作流的实时进度和历史结果，也包括从 Emby 客户端删除影视资源的记录。</p>
   <figure class="shot"><a href="assets/shots/tasks.jpg" target="_blank" rel="noopener"><img src="assets/shots/tasks.jpg" alt="任务记录" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
 
   <h2 id="tasks-active">进行中的任务</h2>
@@ -1142,7 +1152,7 @@
     <tr><th>分组</th><th>内容</th></tr>
     <tr><td><span class="ui">版本</span></td><td>当前版本、最新版本，检查更新与 <a href="#update-console">一键更新</a>、<a href="#settings-restart">重启服务</a></td></tr>
     <tr><td><span class="ui">网页播放转码</span></td><td>启用转码、硬件加速、同时转码的数量、外网转码前是否先确认、转码缓存的上限和保留时间，见 <a href="#players-transcode">网页播放转码</a></td></tr>
-    <tr><td><span class="ui">存储与 STRM</span></td><td>STRM 目录、STRM 访问地址、图片缓存、本地媒体目录；整理时是否生成 <code>.strm</code>、<code>.nfo</code>、伴生字幕、海报与剧照</td></tr>
+    <tr><td><span class="ui">存储与 STRM</span></td><td>STRM 目录、STRM 访问地址、图片缓存、本地媒体目录；入库后是否把<a href="#players-subtitles">外挂字幕</a>下载到本地；整理时是否生成 <code>.strm</code>、<code>.nfo</code>、伴生字幕、海报与剧照</td></tr>
     <tr><td><span class="ui">网络代理</span></td><td>见 <a href="#connect-proxy">网络代理</a></td></tr>
     <tr><td><span class="ui">TMDb 刮削</span></td><td>密钥、元数据语言、API 地址、图片 CDN</td></tr>
     <tr><td><span class="ui">烂番茄评分</span></td><td>见 <a href="#connect-ratings">IMDb 与烂番茄评分</a></td></tr>

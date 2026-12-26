@@ -23,6 +23,7 @@ export const TOPIC_LABELS: Record<string, string> = {
   'library.delete': '删除影视资源',
   'media.refresh_metadata': '刷新元数据',
   'media.subtitle_fill': '补齐简中字幕',
+  'media.subtitle_download': '下载字幕到本地',
   'organize.reidentify': '重新识别',
   'organize.rollback': '撤回整理',
   'plugin.task': '插件定时任务',

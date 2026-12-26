@@ -217,6 +217,36 @@ pub fn plan_subtitles<'a>(
     planned
 }
 
+/// Names for a video's subtitles exported beside its `.strm`, given each one's language and
+/// format in display order: `{stem}.zh-CN.srt`, then `{stem}.2.zh-CN.srt` for another of the
+/// same language and format. The language stays last, where media servers look for it.
+#[must_use]
+pub fn export_file_names<'a>(
+    stem: &str,
+    subtitles: impl IntoIterator<Item = (Option<&'a str>, &'a str)>,
+) -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    subtitles
+        .into_iter()
+        .map(|(language, format)| {
+            let suffix = match language {
+                Some("zh-Hans") => format!("zh-CN.{format}"),
+                Some("zh-Hant") => format!("zh-TW.{format}"),
+                Some(code) => format!("{code}.{format}"),
+                None => format.to_owned(),
+            };
+            let earlier = seen.iter().filter(|s| **s == suffix).count();
+            let name = if earlier == 0 {
+                format!("{stem}.{suffix}")
+            } else {
+                format!("{stem}.{}.{suffix}", earlier + 1)
+            };
+            seen.push(suffix);
+            name
+        })
+        .collect()
+}
+
 /// Normalizes a sidecar extension to one of `srt` / `ass` / `ssa` / `vtt`.
 #[must_use]
 pub fn subtitle_format(extension: &str) -> Option<&'static str> {
@@ -625,6 +655,33 @@ pub fn ass_to_vtt(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exported_names_never_collide() {
+        assert_eq!(
+            export_file_names(
+                "Movie (2026)",
+                [
+                    (Some("zh-Hans"), "srt"),
+                    (Some("zh-Hans"), "srt"),
+                    (Some("zh-Hans"), "ass"),
+                    (Some("zh-Hant"), "srt"),
+                    (Some("en"), "srt"),
+                    (None, "srt"),
+                    (None, "srt"),
+                ],
+            ),
+            [
+                "Movie (2026).zh-CN.srt",
+                "Movie (2026).2.zh-CN.srt",
+                "Movie (2026).zh-CN.ass",
+                "Movie (2026).zh-TW.srt",
+                "Movie (2026).en.srt",
+                "Movie (2026).srt",
+                "Movie (2026).2.srt",
+            ]
+        );
+    }
 
     #[test]
     fn decodes_bom_utf16_and_gbk() {

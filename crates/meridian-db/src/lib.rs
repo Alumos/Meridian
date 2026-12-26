@@ -72,9 +72,9 @@ pub use library_preview::{
 pub use media::{
     AiEpisodeTranslationPatch, AiSeasonTranslationPatch, AiTranslationUpdateParams,
     BatchShareNodeItem, CloudMediaFileForStrm, HandledShareFingerprint, ImageAssetRecord,
-    IndexedFileFingerprint, LogoSyncDue, MediaDeleteFileRow, MediaDeleteScope, MediaEpisodeRecord,
-    MediaFileRecord, MediaItemDetail, MediaItemRecord, MediaLibraryStats, MediaRepo,
-    MediaSearchSummary, MediaSeasonRecord, MediaStreamRecord, NewMediaStreamInput,
+    IndexedFileFingerprint, IndexedSubtitle, LogoSyncDue, MediaDeleteFileRow, MediaDeleteScope,
+    MediaEpisodeRecord, MediaFileRecord, MediaItemDetail, MediaItemRecord, MediaLibraryStats,
+    MediaRepo, MediaSearchSummary, MediaSeasonRecord, MediaStreamRecord, NewMediaStreamInput,
     PendingProbeFile, ProbeCacheRecord, ProbeQueueStats, SeasonPosterSyncDue, StorageNodeRecord,
     StreamDetails, SyncCursorRecord, UpsertMediaFileParams, UpsertMediaItemParams,
     UpsertStorageNodeParams, parse_share_node_file_id, share_node_remote_id,
@@ -119,7 +119,7 @@ pub use storage_and_libraries::{
 };
 pub use subtitles::{
     EmbeddedSubtitleTag, GeneratedSubtitle, MediaSubtitleRecord, NewSubtitleParams,
-    SubtitleFillTarget, SubtitleRepo,
+    StorableSubtitle, SubtitleFillTarget, SubtitleRepo,
 };
 pub use tokens::{ActiveSessionRecord, TokenRepo};
 pub use users::{NewUserParams, UpdateUserParams, UserPublic, UserRecord, UserRepo};
@@ -442,7 +442,7 @@ mod tests {
         let fp = &indexed["share:test:1"];
         assert_eq!(fp.size_bytes, 42);
         assert_eq!(fp.sha1.as_deref(), Some("a".repeat(40).as_str()));
-        assert!(fp.subtitle_names.contains("test.srt"));
+        assert!(fp.subtitles.contains_key("test.srt"));
 
         check_handled_share_logs(&pool, account).await;
         check_handled_share_iso_logs(&pool, account).await;

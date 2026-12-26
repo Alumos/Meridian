@@ -7,7 +7,8 @@ use uuid::Uuid;
 
 use crate::DbError;
 
-/// Sidecar subtitle metadata; the cached text itself is read separately via [`SubtitleRepo::get_content`].
+/// Sidecar subtitle metadata. The text is a file kept by the media pipeline; what older versions
+/// put into the database is read via [`SubtitleRepo::get_content`].
 #[derive(Debug, Clone, Serialize, FromRow)]
 pub struct MediaSubtitleRecord {
     pub id: Uuid,
@@ -39,6 +40,17 @@ pub struct NewSubtitleParams<'a> {
     pub remote_id: Option<&'a str>,
     pub pickcode: Option<&'a str>,
     pub local_path: Option<&'a str>,
+}
+
+/// A row of [`SubtitleRepo::list_storable`].
+#[derive(Debug, Clone, FromRow)]
+pub struct StorableSubtitle {
+    pub id: Uuid,
+    pub media_file_id: Uuid,
+    pub in_database: bool,
+    /// The video is played from somebody else's share.
+    pub on_share: bool,
+    pub local_or_strm_path: String,
 }
 
 /// A current media file of a title, as the Simplified Chinese subtitle fill sees it.
@@ -87,21 +99,31 @@ macro_rules! subtitle_cols {
 pub struct SubtitleRepo;
 
 impl SubtitleRepo {
-    /// Inserts sidecar subtitle rows for a media file; existing `(media_file_id, file_name)` pairs are kept.
+    /// Records a media file's sidecar subtitles and returns how many are new or changed. One
+    /// whose file was replaced under the same name (another size or storage id) drops its
+    /// cached text, to be fetched again; generated subtitles are never touched.
     pub async fn insert_for_file_tx(
         tx: &mut Transaction<'_, Postgres>,
         media_file_id: Uuid,
         rows: &[NewSubtitleParams<'_>],
-    ) -> Result<(), DbError> {
+    ) -> Result<u64, DbError> {
+        let mut changed = 0;
         for row in rows {
-            sqlx::query(
+            changed += sqlx::query(
                 r"
                 INSERT INTO media_subtitles (
                     media_file_id, file_name, format, language, label, is_default,
                     sort_order, size_bytes, remote_id, pickcode, local_path
                 )
                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-                ON CONFLICT (media_file_id, file_name) DO NOTHING
+                ON CONFLICT (media_file_id, file_name) DO UPDATE
+                   SET language = EXCLUDED.language, size_bytes = EXCLUDED.size_bytes,
+                       remote_id = EXCLUDED.remote_id, pickcode = EXCLUDED.pickcode,
+                       local_path = EXCLUDED.local_path,
+                       content = NULL, fetched_at = NULL, fetch_error = NULL
+                 WHERE media_subtitles.origin = 'sidecar'
+                   AND (media_subtitles.size_bytes, media_subtitles.remote_id)
+                       IS DISTINCT FROM (EXCLUDED.size_bytes, EXCLUDED.remote_id)
                 ",
             )
             .bind(media_file_id)
@@ -116,9 +138,10 @@ impl SubtitleRepo {
             .bind(row.pickcode)
             .bind(row.local_path)
             .execute(&mut **tx)
-            .await?;
+            .await?
+            .rows_affected();
         }
-        Ok(())
+        Ok(changed)
     }
 
     /// Lists a file's sidecar subtitles in display order.
@@ -157,7 +180,7 @@ impl SubtitleRepo {
         .await?)
     }
 
-    /// Returns the cached decoded UTF-8 text, if it was fetched before.
+    /// Text still held by the database. Where there is some it is the current one.
     pub async fn get_content(pool: &PgPool, id: Uuid) -> Result<Option<String>, DbError> {
         let row: Option<(Option<String>,)> =
             sqlx::query_as("SELECT content FROM media_subtitles WHERE id = $1")
@@ -167,16 +190,77 @@ impl SubtitleRepo {
         Ok(row.and_then(|(c,)| c))
     }
 
-    /// Caches decoded subtitle text and clears any previous fetch error.
-    pub async fn store_content(pool: &PgPool, id: Uuid, content: &str) -> Result<(), DbError> {
+    /// Records that the text of `sub` is now in its file. Nothing happens when the subtitle was
+    /// replaced in the meantime: what was fetched is the old one.
+    pub async fn mark_fetched(pool: &PgPool, sub: &MediaSubtitleRecord) -> Result<(), DbError> {
         sqlx::query(
-            "UPDATE media_subtitles SET content = $2, fetched_at = now(), fetch_error = NULL WHERE id = $1",
+            r"
+            UPDATE media_subtitles SET content = NULL, fetched_at = now(), fetch_error = NULL
+            WHERE id = $1 AND size_bytes = $2 AND remote_id IS NOT DISTINCT FROM $3
+            ",
         )
-        .bind(id)
-        .bind(content)
+        .bind(sub.id)
+        .bind(sub.size_bytes)
+        .bind(sub.remote_id.as_deref())
         .execute(pool)
         .await?;
         Ok(())
+    }
+
+    /// Drops text that is safely in its file, unless it changed since `content` was read.
+    pub async fn clear_content(pool: &PgPool, id: Uuid, content: &str) -> Result<bool, DbError> {
+        let cleared =
+            sqlx::query("UPDATE media_subtitles SET content = NULL WHERE id = $1 AND content = $2")
+                .bind(id)
+                .bind(content)
+                .execute(pool)
+                .await?
+                .rows_affected();
+        Ok(cleared > 0)
+    }
+
+    /// Lets the database reuse the space of cleared texts. Readers are not blocked.
+    pub async fn vacuum(pool: &PgPool) -> Result<(), DbError> {
+        sqlx::query("VACUUM media_subtitles").execute(pool).await?;
+        Ok(())
+    }
+
+    /// Every subtitle whose text could be a local file: the ones the database holds first, then
+    /// those of current videos in a drive or share. Rows of one video stay together.
+    pub async fn list_storable(pool: &PgPool) -> Result<Vec<StorableSubtitle>, DbError> {
+        Ok(sqlx::query_as::<_, StorableSubtitle>(
+            r"
+            SELECT s.id, s.media_file_id, s.content IS NOT NULL AS in_database,
+                   coalesce(n.is_zero_byte_share, FALSE) AS on_share, f.local_or_strm_path
+            FROM media_subtitles s
+            JOIN media_files f ON f.id = s.media_file_id
+            LEFT JOIN storage_nodes n ON n.id = f.storage_node_id
+            WHERE s.content IS NOT NULL
+               OR (f.is_current AND s.origin = 'sidecar' AND s.local_path IS NULL
+                   AND (s.pickcode IS NOT NULL OR n.is_zero_byte_share))
+            ORDER BY s.content IS NULL, s.media_file_id, s.sort_order
+            ",
+        )
+        .fetch_all(pool)
+        .await?)
+    }
+
+    /// Which of `ids` are media files the library still has, or `None` when it has no files at all.
+    pub async fn known_files(
+        pool: &PgPool,
+        ids: &[Uuid],
+    ) -> Result<Option<std::collections::HashSet<Uuid>>, DbError> {
+        let any: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM media_files)")
+            .fetch_one(pool)
+            .await?;
+        if !any {
+            return Ok(None);
+        }
+        let known: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM media_files WHERE id = ANY($1)")
+            .bind(ids)
+            .fetch_all(pool)
+            .await?;
+        Ok(Some(known.into_iter().collect()))
     }
 
     /// Sets the language of a subtitle whose file name did not tell it, once its text has
@@ -297,42 +381,39 @@ impl SubtitleRepo {
         Ok(())
     }
 
-    /// Stores a generated subtitle as the file's first and default track.
-    pub async fn insert_generated(
-        pool: &PgPool,
+    /// Lists a generated subtitle as the file's first and default track. Its text is a file the
+    /// caller writes before committing.
+    pub async fn insert_generated_tx(
+        tx: &mut Transaction<'_, Postgres>,
         media_file_id: Uuid,
         sub: &GeneratedSubtitle<'_>,
-    ) -> Result<Uuid, DbError> {
-        let mut tx = pool.begin().await?;
+    ) -> Result<MediaSubtitleRecord, DbError> {
         sqlx::query("UPDATE media_subtitles SET is_default = FALSE WHERE media_file_id = $1")
             .bind(media_file_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        let id: Uuid = sqlx::query_scalar(
+        Ok(sqlx::query_as::<_, MediaSubtitleRecord>(concat!(
             r"
             INSERT INTO media_subtitles (
                 media_file_id, file_name, format, language, label, is_default, sort_order,
-                size_bytes, content, fetched_at, origin
+                size_bytes, fetched_at, origin
             )
-            VALUES ($1, $2, $3, $4, $5, TRUE, -1, $6, $7, now(), 'generated')
+            VALUES ($1, $2, $3, $4, $5, TRUE, -1, $6, now(), 'generated')
             ON CONFLICT (media_file_id, file_name) DO UPDATE
                SET format = EXCLUDED.format, language = EXCLUDED.language,
                    label = EXCLUDED.label, is_default = TRUE, sort_order = -1,
-                   size_bytes = EXCLUDED.size_bytes, content = EXCLUDED.content,
+                   size_bytes = EXCLUDED.size_bytes, content = NULL,
                    fetched_at = now(), fetch_error = NULL, origin = 'generated'
-            RETURNING id
-            ",
-        )
+            RETURNING ",
+            subtitle_cols!()
+        ))
         .bind(media_file_id)
         .bind(sub.file_name)
         .bind(sub.format)
         .bind(sub.language)
         .bind(sub.label)
         .bind(i64::try_from(sub.content.len()).unwrap_or(i64::MAX))
-        .bind(sub.content)
-        .fetch_one(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(id)
+        .fetch_one(&mut **tx)
+        .await?)
     }
 }

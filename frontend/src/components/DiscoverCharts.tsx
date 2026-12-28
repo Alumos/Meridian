@@ -23,7 +23,7 @@ export interface ChartGroup {
 
 const TRENDING: ChartGroup = {
   id: 'trending',
-  label: '热门',
+  label: '全球热门',
   charts: [
     { id: 'trending_all', label: '本周热门' },
     { id: 'trending_tv', label: '剧集' },
@@ -35,7 +35,7 @@ const TRENDING: ChartGroup = {
 const BANGUMI: ChartGroup = { id: 'bangumi', label: 'Bangumi', charts: [{ id: 'bangumi_rank', label: '排行' }] }
 const FILTER: ChartGroup = { id: 'discover', label: '筛选', charts: [{ id: 'discover', label: '筛选' }] }
 
-/** Charts by site. A plugin named after a site, such as `Bangumi 新番日历`, adds to it. */
+/** Charts by site, those of plugins first. A plugin named after a site, such as `Bangumi 新番日历`, adds to it. */
 export function chartGroups(sources: BrowseSource[]): ChartGroup[] {
   const bangumi = { ...BANGUMI, charts: [...BANGUMI.charts] }
   const added = new Map<string, ChartGroup>()
@@ -48,7 +48,7 @@ export function chartGroups(sources: BrowseSource[]): ChartGroup[] {
       group.charts.push({ id: `plugin:${source.instance_id}:${c.id}`, label: c.name })
     }
   }
-  return [TRENDING, ...added.values(), bangumi, FILTER]
+  return [...added.values(), TRENDING, bangumi, FILTER]
 }
 
 export function chartQuery(params: Parameters<typeof fetchDiscoverCharts>[0], page = 1, cursor?: string) {
@@ -60,7 +60,8 @@ export function chartQuery(params: Parameters<typeof fetchDiscoverCharts>[0], pa
   })
 }
 
-const ROW_LENGTH = 10
+const ROW_LENGTH = 20
+const ROW_TILE = 'w-28 shrink-0 snap-start sm:w-36'
 
 /** The top of a chart as one row to swipe through. */
 export function ChartRow({
@@ -78,8 +79,6 @@ export function ChartRow({
   const query = useQuery({ ...chartQuery({ chart: chart.id }), enabled: near })
   const items = query.data?.items.slice(0, ROW_LENGTH)
   if (items?.length === 0) return null
-  // Positions beyond two digits do not fit beside a poster.
-  const numbered = items?.every((i) => i.rank && i.rank < 100) ?? true
   return (
     <section ref={ref}>
       <div className="flex h-7 items-center gap-1">
@@ -115,18 +114,17 @@ export function ChartRow({
       ) : (
         <ol
           ref={list}
-          className="-mx-4 mt-3 flex snap-x scroll-px-4 gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 pt-1 [scrollbar-width:none] sm:-mx-7 sm:scroll-px-7 sm:gap-4 sm:px-7"
+          className="-mx-4 mt-2 flex snap-x scroll-px-4 gap-3 overflow-x-auto overscroll-x-contain px-4 pb-1 pt-1.5 [scrollbar-width:none] sm:-mx-6 sm:scroll-px-6 sm:gap-4 sm:px-6"
         >
           {items
             ? items.map((item, i) => (
-                <li key={itemKey(item, i)} className="flex shrink-0 snap-start">
-                  {numbered ? <RankNumeral rank={item.rank ?? i + 1} /> : null}
-                  <TitleTile item={item} onOpen={onOpen} className="relative w-28 sm:w-36" />
+                <li key={itemKey(item, i)} className={ROW_TILE}>
+                  <TitleTile item={item} onOpen={onOpen} />
                 </li>
               ))
             : Array.from({ length: ROW_LENGTH }, (_, i) => (
-                <li key={i} className="ml-10 shrink-0 sm:ml-14">
-                  <PosterSkeleton className="w-28 sm:w-36" />
+                <li key={i} className={ROW_TILE}>
+                  <PosterSkeleton />
                 </li>
               ))}
         </ol>
@@ -135,26 +133,9 @@ export function ChartRow({
   )
 }
 
-/** Stands on the lower edge of the poster, which covers a little of it. */
-function RankNumeral({ rank }: { rank: number }) {
-  const podium = rank <= 3
+function PosterSkeleton() {
   return (
-    <span
-      aria-hidden
-      className="-mr-2.5 flex h-42 select-none items-end text-[6.5rem] leading-[0.74] font-extrabold tracking-[-0.09em] tabular-nums sm:-mr-3.5 sm:h-54 sm:text-[8.75rem]"
-      style={{
-        color: podium ? 'var(--mrd-text-primary)' : 'transparent',
-        WebkitTextStroke: podium ? undefined : '1.5px var(--mrd-text-tertiary)',
-      }}
-    >
-      {rank}
-    </span>
-  )
-}
-
-function PosterSkeleton({ className = '' }: { className?: string }) {
-  return (
-    <div className={className}>
+    <div>
       <div className="aspect-[2/3] animate-pulse rounded-2xl" style={{ backgroundColor: 'var(--mrd-bg-subtle)' }} />
       <div className="mt-2 h-9" />
     </div>
@@ -168,7 +149,7 @@ export function TitleGrid({ items, onOpen }: { items?: DiscoverChartItem[]; onOp
   return (
     <div className={TITLE_GRID}>
       {items
-        ? items.map((item, i) => <TitleTile key={itemKey(item, i)} item={item} onOpen={onOpen} showRank />)
+        ? items.map((item, i) => <TitleTile key={itemKey(item, i)} item={item} onOpen={onOpen} />)
         : Array.from({ length: 20 }, (_, i) => <PosterSkeleton key={i} />)}
     </div>
   )
@@ -185,33 +166,18 @@ function statusOf(item: DiscoverChartItem) {
   return null
 }
 
-function TitleTile({
-  item,
-  onOpen,
-  showRank = false,
-  className = '',
-}: {
-  item: DiscoverChartItem
-  onOpen: (item: DiscoverChartItem) => void
-  showRank?: boolean
-  className?: string
-}) {
+function TitleTile({ item, onOpen }: { item: DiscoverChartItem; onOpen: (item: DiscoverChartItem) => void }) {
   const status = statusOf(item)
   return (
     <button
       type="button"
       onClick={() => onOpen(item)}
-      className={`group block min-w-0 cursor-pointer text-left ${className}`}
+      className="group block w-full min-w-0 cursor-pointer text-left"
     >
       <Poster
         url={item.poster_url}
         className="rounded-2xl shadow-md transition-transform duration-200 group-hover:-translate-y-1"
       >
-        {showRank && item.rank ? (
-          <span className="absolute left-0 top-0 min-w-8 rounded-br-xl bg-black/70 px-2 py-1 text-center text-sm font-bold text-white tabular-nums">
-            {item.rank}
-          </span>
-        ) : null}
         {status ? (
           <span
             className="absolute bottom-2 left-2 rounded-full px-2 py-0.5 text-[10px] font-semibold text-white"
@@ -221,12 +187,27 @@ function TitleTile({
           </span>
         ) : null}
       </Poster>
-      <span className="mt-2 block truncate text-[13px] font-semibold tracking-tight" title={item.title}>
-        {item.title}
-      </span>
-      <span className="mt-0.5 flex items-center gap-2 text-[11px] tabular-nums" style={{ color: 'var(--mrd-text-tertiary)' }}>
-        {item.release_year ?? mediaKindLabel(item.media_kind)}
-        <Rating item={item} />
+      <span className="mt-2.5 flex items-center gap-2">
+        {item.rank ? (
+          <span
+            className={`shrink-0 text-center font-semibold leading-none tracking-tight tabular-nums ${item.rank < 100 ? 'min-w-4 text-2xl' : 'text-base'}`}
+            style={{ color: item.rank <= 3 ? 'var(--mrd-accent)' : 'var(--mrd-text-tertiary)' }}
+          >
+            {item.rank}
+          </span>
+        ) : null}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-semibold leading-tight tracking-tight" title={item.title}>
+            {item.title}
+          </span>
+          <span
+            className="mt-1 flex items-center gap-2 text-[11px] leading-none tabular-nums"
+            style={{ color: 'var(--mrd-text-secondary)' }}
+          >
+            {item.release_year ?? mediaKindLabel(item.media_kind)}
+            <Rating item={item} />
+          </span>
+        </span>
       </span>
     </button>
   )
@@ -327,7 +308,7 @@ export function TitleDialog({ item, onClose, actions }: { item: DiscoverChartIte
 
 export function TmdbMissing({ canConfigure }: { canConfigure: boolean }) {
   return (
-    <div className="mrd-surface rounded-[24px] p-10 text-center">
+    <div className="p-10 text-center">
       <CompassIcon size={28} className="mx-auto opacity-60" style={{ color: 'var(--mrd-accent)' }} />
       <p className="mt-3 text-sm font-semibold">填写 TMDb 密钥后就能浏览榜单和搜片</p>
       {canConfigure ? (

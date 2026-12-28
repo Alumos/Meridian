@@ -117,35 +117,9 @@ pub struct BrowseCategory {
     pub group: Option<String>,
 }
 
-/// A `TMDb` query a chart plugin has Meridian run, so that it never needs the key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TmdbChart {
-    /// `movie`, `tv` or `anime`.
-    pub kind: String,
-    #[serde(default)]
-    pub networks: Vec<u32>,
-    #[serde(default)]
-    pub genre: Option<u32>,
-    #[serde(default)]
-    pub without_genres: Vec<u32>,
-    /// Only series with an episode in the last so many days.
-    #[serde(default)]
-    pub aired_within_days: Option<u16>,
-    #[serde(default)]
-    pub page: Option<u32>,
-}
-
-/// What a chart consists of: titles, or `{"tmdb": {…}}`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum BrowseItems {
-    Titles(Vec<Value>),
-    Tmdb { tmdb: TmdbChart },
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowsePageResult {
-    pub items: BrowseItems,
+    pub items: Vec<Value>,
     pub next_cursor: Option<String>,
 }
 
@@ -1398,12 +1372,17 @@ impl PluginRuntimeService {
         let category_id = category_id.to_owned();
         let cursor = cursor.map(str::to_owned);
         let (page, _) = self
-            .invoke(inst, "browse_fetch_category", move |store, instance| {
-                let pre = instance.instance_pre(&*store);
-                browse::GuestIndices::new(&pre)?
-                    .load(&mut *store, instance)?
-                    .call_fetch_category(&mut *store, &category_id, cursor.as_deref())
-            })
+            .invoke_budget(
+                inst,
+                "browse_fetch_category",
+                InvocationBudget::RESOURCE,
+                move |store, instance| {
+                    let pre = instance.instance_pre(&*store);
+                    browse::GuestIndices::new(&pre)?
+                        .load(&mut *store, instance)?
+                        .call_fetch_category(&mut *store, &category_id, cursor.as_deref())
+                },
+            )
             .await?;
         let items = serde_json::from_str(&page.items_json)
             .map_err(|_| PluginHostError::Runtime("插件榜单条目格式无效".to_owned()))?;

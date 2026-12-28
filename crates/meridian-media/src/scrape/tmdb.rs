@@ -108,12 +108,6 @@ pub struct DiscoverFilter {
     /// `movie`, `tv` or `anime` (TV restricted to animation).
     pub kind: &'static str,
     pub genre: Option<u32>,
-    /// Genres left out, such as variety shows on a chart of dramas.
-    pub without_genres: Vec<u32>,
-    /// `TMDb` networks, any of which may have aired it (series only).
-    pub networks: Vec<u32>,
-    /// Only series with an episode since that day.
-    pub aired_since: Option<time::Date>,
     /// ISO 3166-1 country of origin.
     pub region: Option<String>,
     pub year: Option<u16>,
@@ -637,15 +631,6 @@ impl TmdbClient {
         if !genres.is_empty() {
             params.push(p("with_genres", genres.join(",")));
         }
-        if !filter.without_genres.is_empty() {
-            params.push(p("without_genres", join(&filter.without_genres, ",")));
-        }
-        if !movie && !filter.networks.is_empty() {
-            params.push(p("with_networks", join(&filter.networks, "|")));
-        }
-        if let Some(day) = filter.aired_since.filter(|_| !movie) {
-            params.push(p("air_date.gte", day.to_string()));
-        }
         if let Some(region) = &filter.region {
             params.push(p("with_origin_country", region.clone()));
         }
@@ -893,38 +878,15 @@ impl TmdbClient {
         )))
     }
 
+    /// Requests hold the window while they wait, so they go out in the order they came.
     async fn wait_window_slot(&self) {
-        loop {
-            let sleep_dur = {
-                let mut guard = self.window_timestamps.lock().await;
-                let now = Instant::now();
-                while let Some(&front) = guard.front() {
-                    if now.duration_since(front) >= WINDOW_DURATION {
-                        guard.pop_front();
-                    } else {
-                        break;
-                    }
-                }
-                if guard.len() < WINDOW_MAX_REQUESTS {
-                    guard.push_back(now);
-                    None
-                } else if let Some(&oldest) = guard.front() {
-                    Some(
-                        WINDOW_DURATION
-                            .saturating_sub(now.duration_since(oldest))
-                            .max(Duration::from_millis(25)),
-                    )
-                } else {
-                    None
-                }
-            };
-
-            if let Some(dur) = sleep_dur {
-                tokio::time::sleep(dur).await;
-            } else {
-                return;
+        let mut window = self.window_timestamps.lock().await;
+        while window.len() >= WINDOW_MAX_REQUESTS {
+            if let Some(oldest) = window.pop_front() {
+                tokio::time::sleep_until((oldest + WINDOW_DURATION).into()).await;
             }
         }
+        window.push_back(Instant::now());
     }
 
     fn extract_seasons(&self, val: &Value) -> Vec<ScrapedSeason> {
@@ -1179,11 +1141,6 @@ fn parse_search_results(val: &Value, default_kind: &str) -> Vec<CandidateMatch> 
                 .collect()
         })
         .unwrap_or_default()
-}
-
-fn join(ids: &[u32], separator: &str) -> String {
-    let ids: Vec<String> = ids.iter().map(u32::to_string).collect();
-    ids.join(separator)
 }
 
 fn parse_single_search_item(item: &Value, default_kind: &str) -> Option<CandidateMatch> {

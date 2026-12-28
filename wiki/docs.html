@@ -785,14 +785,17 @@
   <p class="lead">入口：侧边栏 <span class="ui">发现与订阅</span>。浏览热门片单，对照库内是否已有，一键追踪剧集缺失的集数。有求片权限的家庭成员也能打开这一页，向管理员 <a href="#requests">求片</a>。需要先配置 TMDb。</p>
   <figure class="shot"><a href="assets/shots/discover.jpg" target="_blank" rel="noopener"><img src="assets/shots/discover.jpg" alt="发现与订阅" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
   <h2 id="discover-browse">榜单与搜索</h2>
-  <p>页面上方选来源，下面每个榜单占一行，按名次排好前十名；点 <span class="ui">全部</span> 看完整榜单。<span class="ui">热门</span> 里有本周热门、剧集、电影、动画和高分电影；<span class="ui">Bangumi</span> 里有 <a href="#discover-bangumi">排行</a>，安装 Bangumi 新番日历插件后，还有本周新番和周一到周日。</p>
+  <p>先选来源，下面每个榜单占一行，按名次排好；点 <span class="ui">全部</span> 看完整榜单。<span class="ui">全球热门</span> 里有本周热门、剧集、电影、动画和高分电影；<span class="ui">Bangumi</span> 里有 <a href="#discover-bangumi">排行</a>，安装 Bangumi 新番日历插件后，还有本周新番和周一到周日。</p>
   <p>点开海报可以看简介、题材和评分，在里面订阅、搜资源或观看。海报上会标出 <span class="ui">已在库</span>、<span class="ui">追踪中</span> 或 <span class="ui">已求片</span>。右上角可以搜索任意电影、剧集或动画。</p>
   <h3 id="discover-streaming">流媒体平台榜单</h3>
   <p>在 <a href="#plugins">插件中心</a> 的插件仓库安装 <span class="ui">流媒体榜单</span> 并启用后，会多出爱奇艺、腾讯视频、优酷、芒果 TV 和哔哩哔哩五个来源，不想看的平台可以在插件设置里关掉。</p>
   <ul>
-    <li><strong>爱奇艺</strong>：站内的热度榜，分电视剧、电影、综艺、动漫和纪录片，各 25 条。</li>
-    <li><strong>其他平台</strong>：在该平台播出、近半年有更新的剧集、综艺和动漫，按 TMDb 热度排名，不是平台自己的榜单。</li>
-    <li>名称、海报、简介和评分统一用 TMDb 的。同一部作品的几季都上榜时合并成一条。</li>
+    <li><strong>爱奇艺</strong>：热度榜，分电视剧、电影、综艺、动漫和纪录片，各 25 条。</li>
+    <li><strong>腾讯视频</strong>：热搜榜，分电视剧、电影、综艺、动漫和纪录片，各取前 30 条。</li>
+    <li><strong>优酷</strong>：电视剧取独播榜，电影和纪录片取热度榜，综艺取新热榜，各 10 条左右。优酷没有公开动漫榜。</li>
+    <li><strong>芒果 TV</strong>：片库的最热排序，分电视剧、电影、综艺、动漫和纪录片，各取前 30 条。</li>
+    <li><strong>哔哩哔哩</strong>：热播榜。番剧和国创各取前 30 条，电视剧、电影、综艺和纪录片各 7 条。</li>
+    <li>顺序和名次都是平台自己的；名称、海报、简介和评分统一用 TMDb 的。同一部作品的几季都上榜时合并成一条，留下最靠前的名次，所以名次可能有跳号。</li>
     <li>第一次打开时要逐部对应 TMDb，还没对上的先显示平台上的名称和海报，随后自动换成 TMDb 的。TMDb 没有收录的作品可以打开来源页，不能订阅。</li>
   </ul>
   <h3 id="discover-filter">筛选</h3>

@@ -1,6 +1,7 @@
 //! Discovery charts (`TMDb` + L2 `Valkey` cache), and tracked subscriptions (`FR-04`).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
@@ -16,7 +17,7 @@ use meridian_media::{
     ScrapedEpisode, TmdbClient,
 };
 use meridian_plugin_host::PluginHostError;
-use meridian_plugin_host::service::{BrowseCategory, BrowseItems, BrowsePageResult, TmdbChart};
+use meridian_plugin_host::service::{BrowseCategory, BrowsePageResult};
 use meridian_plugin_sdk::PluginCapability;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -323,29 +324,15 @@ async fn plugin_chart(
             unavailable("插件未能返回榜单，请稍后再试")
         })?;
     let client = state.media_pipeline.build_tmdb_client().await.ok();
-    let raw_items = match (data.items, client.as_ref()) {
-        (BrowseItems::Titles(titles), _) => {
-            let items = titles
-                .into_iter()
-                .take(100)
-                .filter_map(plugin_chart_item)
-                .collect();
-            let items = match client.as_ref() {
-                Some(client) => with_tmdb_details(state, client, items).await,
-                None => items,
-            };
-            merge_seasons(items)
-        }
-        (BrowseItems::Tmdb { tmdb }, Some(client)) => {
-            let page = tmdb.page.unwrap_or(1).clamp(1, 20);
-            let filter =
-                tmdb_chart_filter(tmdb).ok_or_else(|| unavailable("插件给出的榜单条件无效"))?;
-            let items = filtered_chart_items(state, client, &filter, page)
-                .await
-                .map_err(|err| ApiError::from_media(&err, rid))?;
-            ranked(items, page)
-        }
-        (BrowseItems::Tmdb { .. }, None) => Vec::new(),
+    let items = data
+        .items
+        .into_iter()
+        .take(100)
+        .filter_map(plugin_chart_item)
+        .collect();
+    let raw_items = match client.as_ref() {
+        Some(client) => merge_seasons(with_tmdb_details(state, client, items).await),
+        None => items,
     };
     let more = !raw_items.is_empty();
     let items = enrich_discover_items(state, user, raw_items, rid).await?;
@@ -392,39 +379,13 @@ async fn plugin_page(
     Ok(page)
 }
 
-fn tmdb_chart_filter(chart: TmdbChart) -> Option<DiscoverFilter> {
-    let kind = match chart.kind.as_str() {
-        "movie" => "movie",
-        "tv" => "tv",
-        "anime" => "anime",
-        _ => return None,
-    };
-    (chart.networks.len() <= 20 && chart.without_genres.len() <= 20).then_some(DiscoverFilter {
-        kind,
-        genre: chart.genre,
-        without_genres: chart.without_genres,
-        networks: chart.networks,
-        aired_since: chart
-            .aired_within_days
-            .map(|days| OffsetDateTime::now_utc().date() - Duration::days(days.into())),
-        region: None,
-        year: None,
-        sort: "popular",
-    })
-}
-
 /// Sites rank every season of a series; on `TMDb` they are one work, which keeps the best place.
+/// The others keep theirs, so that a place is the one the site itself shows.
 fn merge_seasons(mut items: Vec<DiscoverChartItem>) -> Vec<DiscoverChartItem> {
-    let count = items.len();
     let mut seen = HashSet::new();
     items.retain(|i| {
         i.tmdb_id == 0 || i.bangumi_id.is_some() || seen.insert((i.media_kind.clone(), i.tmdb_id))
     });
-    if items.len() < count {
-        for (item, rank) in items.iter_mut().filter(|i| i.rank.is_some()).zip(1..) {
-            item.rank = Some(rank);
-        }
-    }
     items
 }
 
@@ -522,6 +483,18 @@ async fn with_tmdb_details(
     resolved
 }
 
+type Lookups = HashMap<String, Arc<tokio::sync::Mutex<()>>>;
+
+/// Lookups going on, by cache key. A page asks again every few seconds until its chart is
+/// complete, and those requests wait here instead of spending the rate limit on the same titles.
+static LOOKUPS: LazyLock<Mutex<Lookups>> = LazyLock::new(Mutex::default);
+
+fn lookup_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    let mut lookups = LOOKUPS.lock().unwrap_or_else(PoisonError::into_inner);
+    lookups.retain(|_, lock| Arc::strong_count(lock) > 1);
+    Arc::clone(lookups.entry(key.to_owned()).or_default())
+}
+
 /// Looks a plugin's title up on `TMDb`, whose details then replace the plugin's own.
 async fn resolve_chart_tmdb(
     state: AppState,
@@ -539,6 +512,8 @@ async fn resolve_chart_tmdb(
         item.release_year,
         item.title,
     );
+    let lock = lookup_lock(&key);
+    let _alone = lock.lock().await;
     let hit: Option<CandidateMatch> = if let Some(value) = state.cache.get_json(&key).await {
         value
     } else {
@@ -659,9 +634,6 @@ fn discover_filter(
     Ok(DiscoverFilter {
         kind,
         genre: query.genre,
-        without_genres: Vec::new(),
-        networks: Vec::new(),
-        aired_since: None,
         region,
         year,
         sort,
@@ -676,16 +648,13 @@ async fn filtered_chart_items(
 ) -> Result<Vec<DiscoverChartItem>, MediaError> {
     let dim = |v: Option<String>| v.unwrap_or_else(|| "-".to_owned());
     let cache_key = format!(
-        "mrd:discover:{}:filter:{}:{}:{}:{}:{}:{:?}:{:?}:{:?}:{page}",
+        "mrd:discover:{}:filter:{}:{}:{}:{}:{}:{page}",
         client.cache_scope(),
         filter.kind,
         dim(filter.genre.map(|g| g.to_string())),
         dim(filter.region.clone()),
         dim(filter.year.map(|y| y.to_string())),
         filter.sort,
-        filter.networks,
-        filter.without_genres,
-        filter.aired_since,
     );
     if let Some(cached) = state.cache.get_json(&cache_key).await {
         return Ok(cached);
@@ -1659,29 +1628,6 @@ mod plugin_chart_tests {
             entry("未收录乙", 0, 4),
         ]);
         let places: Vec<_> = merged.iter().map(|i| (i.tmdb_id, i.rank)).collect();
-        assert_eq!(places, [(7, Some(1)), (0, Some(2)), (0, Some(3))]);
-    }
-
-    #[test]
-    fn plugins_return_titles_or_a_tmdb_query() {
-        let parse = |value| serde_json::from_value::<BrowseItems>(value).ok();
-        assert!(matches!(
-            parse(json!([{"title":"新剧"}])),
-            Some(BrowseItems::Titles(t)) if t.len() == 1
-        ));
-        let Some(BrowseItems::Tmdb { tmdb }) =
-            parse(json!({"tmdb":{"kind":"tv", "networks":[7], "without_genres":[16]}}))
-        else {
-            panic!("not a TMDb query");
-        };
-        let filter = tmdb_chart_filter(tmdb).unwrap();
-        assert_eq!(
-            (filter.networks, filter.without_genres),
-            (vec![7], vec![16])
-        );
-        let Some(BrowseItems::Tmdb { tmdb }) = parse(json!({"tmdb":{"kind":"person"}})) else {
-            panic!("not a TMDb query");
-        };
-        assert!(tmdb_chart_filter(tmdb).is_none());
+        assert_eq!(places, [(7, Some(1)), (0, Some(3)), (0, Some(4))]);
     }
 }

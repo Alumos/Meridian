@@ -63,7 +63,8 @@ type DiscoverTab = 'charts' | 'subscriptions' | 'calendar' | 'mine'
 export function DiscoverPage({ user }: { user: SessionUserInfo }) {
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState<DiscoverTab>('charts')
-  const [groupId, setGroupId] = useState('trending')
+  // Until one is picked, the first: a streaming platform when the plugin is installed.
+  const [groupId, setGroupId] = useState<string | null>(null)
   // None shows the top of every chart of the source.
   const [chartId, setChartId] = useState<string | null>(null)
   const [filter, setFilter] = useState<DiscoverFilterState>(DEFAULT_DISCOVER_FILTER)
@@ -101,6 +102,7 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
   const group = groups.find((g) => g.id === groupId) ?? groups[0]
   const chart = group.charts.length === 1 ? group.charts[0] : group.charts.find((c) => c.id === chartId)
   const overview = !submittedSearch && !chart
+  const loadingSources = browseSources.isPending && !submittedSearch
   // The first row says whether there is a TMDb key.
   const shown = chart ?? group.charts[0]
   const pluginChart = !submittedSearch && shown.id.startsWith('plugin:')
@@ -112,7 +114,10 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
       : shown.id === 'bangumi_rank' && bangumiYear !== ANY
         ? { chart: shown.id, year: bangumiYear }
         : { chart: shown.id }
-  const chartsQuery = useQuery(chartQuery(chartParams, page, cursor))
+  const chartsQuery = useQuery({
+    ...chartQuery(chartParams, page, cursor),
+    enabled: !loadingSources,
+  })
   const items = chartsQuery.data?.items
   const tmdbMissing = chartsQuery.data?.tmdb_configured === false && items?.length === 0
   const hasNext = pluginChart ? Boolean(chartsQuery.data?.next_cursor) : page < 20 && Boolean(items?.length)
@@ -287,7 +292,7 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
         </div>
 
         {activeTab === 'charts' && (
-          <div className="space-y-6">
+          <div className="mrd-surface space-y-6 rounded-[24px] p-4 sm:p-6">
             {submittedSearch ? (
               <div className="flex items-center gap-2">
                 <h2 className="min-w-0 truncate text-xl font-bold tracking-tight">“{submittedSearch}”的搜索结果</h2>
@@ -295,30 +300,38 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
                   <XIcon size={14} />
                 </Button>
               </div>
-            ) : (
+            ) : loadingSources ? null : (
               <div className="space-y-4">
-                <nav
-                  aria-label="榜单来源"
-                  className="-mx-4 flex gap-5 overflow-x-auto overscroll-x-contain px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:gap-x-7 sm:gap-y-2 sm:px-0"
+                <div
+                  className="-mx-4 flex items-end border-b px-4 sm:-mx-6 sm:px-6"
+                  style={{ borderColor: 'var(--mrd-border-subtle)' }}
                 >
-                  {groups.map((g) => (
-                    <button
-                      key={g.id}
-                      type="button"
-                      aria-current={g === group || undefined}
-                      onClick={() => openGroup(g.id)}
-                      className="shrink-0 cursor-pointer text-xl font-bold tracking-tight transition-colors sm:text-2xl"
-                      style={{ color: g === group ? 'var(--mrd-text-primary)' : 'var(--mrd-text-tertiary)' }}
-                    >
-                      {g.label}
-                    </button>
-                  ))}
-                </nav>
-                {group.note ? (
-                  <p className="-mt-2 text-xs" style={{ color: 'var(--mrd-text-secondary)' }}>
-                    {group.note}
-                  </p>
-                ) : null}
+                  <nav
+                    aria-label="榜单来源"
+                    className="-mb-px flex min-w-0 flex-1 gap-5 overflow-x-auto overscroll-x-contain [scrollbar-width:none] max-lg:-mr-4 max-lg:pr-4 sm:gap-7 sm:max-lg:-mr-6 sm:max-lg:pr-6"
+                  >
+                    {groups.map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        aria-current={g === group || undefined}
+                        onClick={() => openGroup(g.id)}
+                        className="shrink-0 cursor-pointer border-b-2 pb-3 text-[15px] font-semibold tracking-tight transition-colors"
+                        style={{
+                          color: g === group ? 'var(--mrd-text-primary)' : 'var(--mrd-text-secondary)',
+                          borderColor: g === group ? 'var(--mrd-accent)' : 'transparent',
+                        }}
+                      >
+                        {g.label}
+                      </button>
+                    ))}
+                  </nav>
+                  {group.note ? (
+                    <p className="hidden shrink-0 pb-3.5 pl-6 text-xs lg:block" style={{ color: 'var(--mrd-text-tertiary)' }}>
+                      {group.note}
+                    </p>
+                  ) : null}
+                </div>
                 {shown.id === 'discover' && (
                   <DiscoverFilterBar
                     value={filter}
@@ -354,7 +367,9 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
               </div>
             )}
 
-            {tmdbMissing ? (
+            {loadingSources ? (
+              <TitleGrid onOpen={setOpened} />
+            ) : tmdbMissing ? (
               <TmdbMissing canConfigure={isAdmin} />
             ) : overview ? (
               <div className="space-y-7">
@@ -365,7 +380,7 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
             ) : chartsQuery.isError ? (
               <ChartError error={chartsQuery.error} onRetry={() => void chartsQuery.refetch()} />
             ) : items?.length === 0 ? (
-              <p className="mrd-surface rounded-3xl p-10 text-center text-xs" style={{ color: 'var(--mrd-text-secondary)' }}>
+              <p className="p-10 text-center text-xs" style={{ color: 'var(--mrd-text-secondary)' }}>
                 {page > 1 ? '后面没有了' : submittedSearch ? '没有找到，换个名字试试' : '没有符合的作品'}
               </p>
             ) : (

@@ -41,6 +41,8 @@ pub struct CreateUserRequest {
     pub personal_p115_acct_id: Option<Uuid>,
     #[serde(default = "default_playback_policy")]
     pub playback_account_policy: String,
+    #[serde(default)]
+    pub can_request: bool,
 }
 
 const fn default_streams() -> i32 {
@@ -63,6 +65,7 @@ pub struct UpdateUserRequest {
     #[serde(default, deserialize_with = "deserialize_double_option")]
     pub personal_p115_acct_id: Option<Option<Uuid>>,
     pub playback_account_policy: Option<String>,
+    pub can_request: Option<bool>,
     pub disabled: Option<bool>,
     pub new_password: Option<String>,
 }
@@ -132,6 +135,7 @@ pub async fn create_user(
             max_concurrent_streams: max_streams,
             personal_p115_acct_id: payload.personal_p115_acct_id,
             playback_account_policy: policy,
+            can_request: payload.can_request,
         },
     )
     .await
@@ -293,6 +297,7 @@ async fn build_update_params(
         max_concurrent_streams: max_streams,
         personal_p115_acct_id: payload.personal_p115_acct_id,
         playback_account_policy: policy,
+        can_request: payload.can_request,
         disabled: payload.disabled,
         password_hash,
     })

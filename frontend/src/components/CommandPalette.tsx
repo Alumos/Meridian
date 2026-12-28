@@ -3,7 +3,7 @@ import { Dialog as Base } from '@base-ui/react/dialog'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
-import { ClapperboardIcon, MessageIcon, SearchIcon, SunIcon } from './Icons'
+import { ClapperboardIcon, CompassIcon, MessageIcon, SearchIcon, SunIcon } from './Icons'
 import { NAV_GROUPS } from './nav'
 import { THEME_OPTIONS, useTheme } from './ThemeToggle'
 import { fetchCinemaItems, mediaImageUrl, type SessionUserInfo } from '../lib/api'
@@ -118,7 +118,9 @@ function PaletteBody({ user, close }: { user: SessionUserInfo; close: () => void
           ),
           { id: '/assistant', group: '页面', label: '助手', keywords: 'ai 对话 聊天', icon: <MessageIcon size={16} />, run: () => void navigate({ to: '/assistant' }) },
         ]
-      : []),
+      : user.can_request
+        ? [{ id: '/discover', group: '页面', label: '求片', keywords: 'discover 榜单 搜片', icon: <CompassIcon size={16} />, run: () => void navigate({ to: '/discover' }) }]
+        : []),
   ]
   const themes: Command[] = THEME_OPTIONS.map((opt) => ({
     id: `theme:${opt.id}`,

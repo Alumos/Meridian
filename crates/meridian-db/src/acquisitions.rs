@@ -266,6 +266,21 @@ impl AcquisitionRepo {
         .collect())
     }
 
+    /// `(work, channel, release, points)` ever spent on each of `works`.
+    pub async fn points_spent_on_each(
+        pool: &PgPool,
+        works: &[String],
+    ) -> Result<Vec<(String, String, String, i64)>, DbError> {
+        Ok(sqlx::query_as(
+            "SELECT work, channel, release_name, SUM(points) FROM point_spends
+             WHERE work = ANY($1) AND channel IS NOT NULL
+             GROUP BY work, channel, release_name ORDER BY work, channel, release_name",
+        )
+        .bind(works)
+        .fetch_all(pool)
+        .await?)
+    }
+
     /// Books points about to be spent; see [`Self::refund_points`].
     pub async fn spend_points(pool: &PgPool, spend: &PointSpend<'_>) -> Result<Uuid, DbError> {
         Ok(sqlx::query_scalar(

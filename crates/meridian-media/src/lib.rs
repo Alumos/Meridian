@@ -28,9 +28,10 @@ pub use naming::{
     decide_upgrade, evaluate_classify_subdir, select_target_library,
 };
 pub use organizer::{
-    AiLogSuggestion, LogBatchFailure, LogBatchReport, MediaPipelineService, MetadataRefreshReport,
-    OrganizeActionMode, OrganizeAuditSummary, OrganizeBatchReport, OrganizeItemOutcome,
-    OrganizeScanRequest, ParsePreviewResult, ScanSourceMode, StrmSyncReport, TaskProgress,
+    AiLogSuggestion, ChosenWork, LogBatchFailure, LogBatchReport, MediaPipelineService,
+    MetadataRefreshReport, OrganizeActionMode, OrganizeAuditSummary, OrganizeBatchReport,
+    OrganizeItemOutcome, OrganizeScanRequest, ParsePreviewResult, ScanSourceMode, StrmSyncReport,
+    TaskProgress,
 };
 pub use pinyin_util::to_search_pinyin;
 pub use probe::{MediaProbeResult, MediaProbeRunner, ProbeLink, parse_ffprobe_json};

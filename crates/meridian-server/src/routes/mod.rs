@@ -22,6 +22,7 @@ pub mod presets;
 pub mod quality;
 pub mod records;
 pub mod recycle;
+pub mod requests;
 pub mod shares;
 pub mod storage;
 pub mod system;

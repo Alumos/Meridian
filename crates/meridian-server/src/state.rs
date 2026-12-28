@@ -34,6 +34,8 @@ pub struct CachedSessionUser {
     pub max_concurrent_streams: i32,
     pub personal_p115_acct_id: Option<Uuid>,
     pub playback_account_policy: String,
+    #[serde(default)]
+    pub can_request: bool,
     #[serde(with = "time::serde::rfc3339::option")]
     pub expires_at: Option<OffsetDateTime>,
 }

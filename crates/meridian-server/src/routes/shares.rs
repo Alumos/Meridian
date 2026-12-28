@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::{Query, State};
 use meridian_db::{OutboxJobRecord, ShareKey, ShareLinkRow, ShareRepo};
 use meridian_media::{
-    DEFAULT_SCAN_MAX_ITEMS, OrganizeActionMode, OrganizeScanRequest, ScanSourceMode,
+    ChosenWork, DEFAULT_SCAN_MAX_ITEMS, OrganizeActionMode, OrganizeScanRequest, ScanSourceMode,
     ShareScanSource,
 };
 use meridian_storage::{
@@ -61,6 +61,9 @@ pub struct ShareReceiveRequest {
     pub target_cid: String,
     #[serde(default)]
     pub organize_after: bool,
+    /// What the files are, when known: they go into a folder of their own below `target_cid`.
+    #[serde(skip)]
+    pub work: Option<ChosenWork>,
 }
 
 /// Response of `POST /api/v1/shares/receive`.
@@ -110,6 +113,29 @@ pub async fn receive_share(
     ))
 }
 
+/// The folder below `parent_cid` that only holds files of `work`, created when missing.
+pub(crate) async fn work_folder(
+    state: &AppState,
+    account_id: Uuid,
+    parent_cid: &str,
+    work: &ChosenWork,
+) -> Result<String, StorageError> {
+    let parent = parent_cid
+        .trim()
+        .parse::<u64>()
+        .map_err(|_| StorageError::InvalidInput("目标目录无效".to_owned()))?;
+    let cid = state
+        .p115_fs()
+        .ensure_dir_path(
+            account_id,
+            parent,
+            &[work.folder_name()],
+            &tokio::sync::Mutex::default(),
+        )
+        .await?;
+    Ok(cid.to_string())
+}
+
 /// Saves share entries into the drive and optionally queues an organize run of `target_cid`
 /// (shared by the API and the Telegram bot).
 pub(crate) async fn start_share_receive(
@@ -117,13 +143,19 @@ pub(crate) async fn start_share_receive(
     req: ShareReceiveRequest,
     request_id: &str,
 ) -> Result<(usize, Option<OutboxJobRecord>), ApiError> {
-    let target_cid = req.target_cid.trim().to_owned();
+    let mut target_cid = req.target_cid.trim().to_owned();
     if req.organize_after && (target_cid.is_empty() || target_cid == "0") {
         return Err(ApiError::bad_request(
             "ORGANIZE_TARGET_IS_ROOT",
             "转存后自动整理需要选择一个非根目录（建议使用待整理目录）",
             request_id,
         ));
+    }
+
+    if let Some(work) = &req.work {
+        target_cid = work_folder(state, req.account_id, &target_cid, work)
+            .await
+            .map_err(|err| ApiError::from_storage(&err, request_id))?;
     }
 
     let received = state
@@ -149,6 +181,7 @@ pub(crate) async fn start_share_receive(
             max_items: DEFAULT_SCAN_MAX_ITEMS,
             run_probe: None,
             share: None,
+            work: req.work,
         };
         Some(enqueue_scan_job(state, scan, ORGANIZE_AFTER_RECEIVE_DELAY_SECS, request_id).await?)
     } else {
@@ -171,6 +204,9 @@ pub struct ShareIngestRequest {
     /// Selected entries inside `cid`; empty ingests everything in `cid`.
     #[serde(default)]
     pub file_ids: Vec<String>,
+    /// What the files are, when known.
+    #[serde(skip)]
+    pub work: Option<ChosenWork>,
 }
 
 /// Response of `POST /api/v1/shares/ingest`.
@@ -258,6 +294,7 @@ async fn save_instead_of_ingest(
         file_ids,
         target_cid: pending_cid,
         organize_after: true,
+        work: req.work,
     };
     let (_, job) = start_share_receive(state, receive, request_id).await?;
     job.ok_or_else(|| ApiError::internal(request_id))
@@ -329,6 +366,7 @@ pub(crate) async fn start_share_ingest(
             dir_name: req.dir_name.filter(|n| !n.trim().is_empty()),
             file_ids: req.file_ids,
         }),
+        work: req.work,
     };
     let job = enqueue_scan_job(state, scan, 0, request_id).await?;
     Ok(ShareIngestOutcome { job, saved: false })

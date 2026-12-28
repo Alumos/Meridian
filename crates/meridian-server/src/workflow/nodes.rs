@@ -1067,6 +1067,7 @@ impl BuiltinNode {
             level: if issues > 0 { "warning" } else { "info" }.to_owned(),
             card: None,
             digest: Vec::new(),
+            requests: Vec::new(),
         };
         let only = Uuid::parse_str(str_field(config, "instance", "all")).ok();
         ctx.report_progress(counting_progress(0, 0, "正在发送通知"))
@@ -1354,6 +1355,7 @@ fn scan_request(mode: ScanSourceMode, library_id: Option<Uuid>) -> OrganizeScanR
         max_items: meridian_media::DEFAULT_SCAN_MAX_ITEMS,
         run_probe: None,
         share: None,
+        work: None,
     }
 }
 

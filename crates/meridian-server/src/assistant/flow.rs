@@ -7,8 +7,7 @@
 
 use std::fmt::Write as _;
 
-use meridian_core::UserRole;
-use meridian_db::{AcquisitionRepo, DiscoverRepo, OrganizeRepo, UserRepo};
+use meridian_db::{AcquisitionRepo, DiscoverRepo, MediaRequestRecord, OrganizeRepo};
 use meridian_plugin_host::MediaCard;
 use meridian_storage::ShareListPage;
 use serde::{Deserialize, Serialize};
@@ -16,11 +15,13 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::picker::{self, Pick};
+use super::request_cards::{self, RequestOp};
 use super::web::WebOut;
 use crate::acquisition::{magnet_hash, pending_target, workspace_account};
 use crate::cloud_drive;
 use crate::error::ApiError;
 use crate::notifications::media_card;
+use crate::requests::{self, RequestLink};
 use crate::resource_search::{
     MediaQuery, MediaRef, ReleaseLink, download_link, search_media, search_sources,
 };
@@ -33,7 +34,8 @@ use crate::share_patrol::share_direct_settings;
 use crate::state::AppState;
 use crate::telegram::TgOut;
 use crate::telegram::render::{
-    MENU_HELP, MENU_RECENT, MENU_SEARCH, MENU_TASKS, esc, human_size, kind_icon, shorten,
+    MENU_HELP, MENU_RECENT, MENU_REQUESTS, MENU_SEARCH, MENU_TASKS, esc, human_size, kind_icon,
+    shorten,
 };
 
 const MAX_TITLES: usize = 8;
@@ -81,12 +83,23 @@ pub enum Action {
         /// The link belongs to a plugin's drive, not to 115.
         #[serde(default)]
         plugin_drive: bool,
+        /// The media request it is for.
+        #[serde(default)]
+        request: Option<Uuid>,
     },
     Ingest {
         account_id: Uuid,
         link: String,
         receive_code: Option<String>,
         title: Option<String>,
+        #[serde(default)]
+        request: Option<Uuid>,
+    },
+    /// A button of a media request.
+    Request {
+        id: Uuid,
+        #[serde(rename = "do")]
+        op: RequestOp,
     },
 }
 
@@ -185,8 +198,24 @@ impl Out {
         }
     }
 
+    /// Names the conversation, for what is remembered until its next message.
+    pub(super) fn conversation(&self) -> String {
+        match self {
+            Self::Telegram(o) => format!("telegram:{}", o.chat()),
+            Self::Web(o) => format!("web:{}", o.session_id),
+        }
+    }
+
+    /// Who decides on requests and subscribes.
+    pub(super) async fn admin(&self) -> Result<Uuid, String> {
+        match self {
+            Self::Telegram(o) => requests::acting_admin(&o.state).await,
+            Self::Web(o) => Ok(o.user_id),
+        }
+    }
+
     /// Request id recorded with the work started from this channel.
-    const fn request_id(&self) -> &'static str {
+    pub(super) const fn request_id(&self) -> &'static str {
         match self {
             Self::Telegram(_) => "telegram",
             Self::Web(_) => "assistant",
@@ -208,6 +237,7 @@ impl Out {
                  🔍 发送片名：搜索影片，查看详情、搜资源或订阅\n\
                  📦 发送网盘分享链接：看过内容后选择怎么入库\n\
                  🧲 发送磁力链或 ed2k：交给 115 离线下载，完成后自动整理入库\n\
+                 🙋 求片：同意、拒绝，或者选资源、发链接入库\n\
                  🆕 新片入库时会推送海报卡片"
             }
             Self::Web(_) => {
@@ -215,7 +245,7 @@ impl Out {
                  🔍 <code>/search 片名</code>：搜索影片，查看详情、搜资源或订阅\n\
                  📦 粘贴网盘分享链接：看过内容后选择怎么入库\n\
                  🧲 粘贴磁力链或 ed2k：交给 115 离线下载，完成后自动整理入库\n\
-                 🆕 <code>/recent</code> 最近入库 · 📥 <code>/tasks</code> 下载任务\n\
+                 🙋 <code>/requests</code> 处理求片 · 🆕 <code>/recent</code> 最近入库 · 📥 <code>/tasks</code> 下载任务\n\
                  💬 其他问题交给已配置的大模型，它可以读取近期日志帮你排查，但不能修改任何设置"
             }
         }
@@ -258,6 +288,10 @@ pub async fn on_command_or_link(out: &Out, text: &str) -> Result<bool, String> {
             recent(out).await?;
             return Ok(true);
         }
+        ("requests", _) | (_, MENU_REQUESTS) => {
+            request_cards::list(out).await?;
+            return Ok(true);
+        }
         ("tasks", _) | (_, MENU_TASKS) => {
             tasks(out).await?;
             return Ok(true);
@@ -274,36 +308,76 @@ pub async fn on_command_or_link(out: &Out, text: &str) -> Result<bool, String> {
         _ => {}
     }
 
+    let request = request_cards::awaited(out);
     let links = download_links(text);
     if !links.is_empty() {
-        offline(out, &links).await?;
-        return Ok(true);
-    }
-    if let Some(share) = share_link(text) {
+        match request {
+            Some(id) => {
+                let link = RequestLink {
+                    link: text.to_owned(),
+                    ..RequestLink::default()
+                };
+                request_cards::take_link(out, id, link).await?;
+            }
+            None => offline(out, &links).await?,
+        }
+    } else if let Some(share) = share_link(text) {
         let account = workspace_account(out.state()).await?;
         let link = format!("https://115cdn.com/s/{}", share.share_code);
-        share_preview(out, account, link, share.receive_code).await?;
-        return Ok(true);
-    }
-    if let Some(drive) = cloud_drive::share_drive(out.state(), text).await? {
+        share_preview(out, account, link, share.receive_code, request).await?;
+    } else if let Some(drive) = cloud_drive::share_drive(out.state(), text).await? {
         // The plugin reads the link and its code out of the message itself.
-        drive_share_preview(out, drive.account_id, text.to_owned()).await?;
-        return Ok(true);
+        drive_share_preview(out, drive.account_id, text.to_owned(), request).await?;
+    } else {
+        return Ok(false);
     }
-    Ok(false)
+    // One that could not be read leaves the request waiting for another link.
+    request_cards::answered(out);
+    Ok(true)
 }
 
 /// Runs a pressed button.
 pub async fn on_action(out: &Out, action: Action) -> Result<(), String> {
     match action {
         Action::ShowTitle { hit } => show_title(out, hit).await,
-        Action::SearchReleases { hit, source } => search_releases(out, &hit, source).await,
+        Action::SearchReleases { hit, source } => search_releases(out, &hit, source, None).await,
         Action::Subscribe { hit } => subscribe(out, &hit).await,
         Action::Pick { list, pick } => picker::on_pick(out, list, pick).await,
+        Action::Request { id, op } => request_cards::on_request(out, id, op).await,
+        Action::Receive {
+            link,
+            receive_code,
+            request: Some(id),
+            ..
+        } => {
+            let link = RequestLink {
+                link,
+                receive_code,
+                ..RequestLink::default()
+            };
+            request_cards::take_link(out, id, link).await
+        }
+        Action::Ingest {
+            link,
+            receive_code,
+            title,
+            request: Some(id),
+            ..
+        } => {
+            let link = RequestLink {
+                link,
+                receive_code,
+                direct: true,
+                dir_name: title,
+                ..RequestLink::default()
+            };
+            request_cards::take_link(out, id, link).await
+        }
         Action::Receive {
             link,
             receive_code,
             plugin_drive,
+            request: None,
         } => {
             let target = if plugin_drive {
                 let drive = cloud_drive::share_drive(out.state(), &link)
@@ -320,17 +394,18 @@ pub async fn on_action(out: &Out, action: Action) -> Result<(), String> {
             link,
             receive_code,
             title,
+            request: None,
         } => ingest(out, account_id, link, receive_code, title).await,
     }
 }
 
-fn api_err(err: &ApiError) -> String {
+pub(super) fn api_err(err: &ApiError) -> String {
     err.detail.clone()
 }
 
 /// Magnet and ed2k links in a message, wherever they start: people paste them right behind
 /// other text or behind each other.
-fn download_links(text: &str) -> Vec<String> {
+pub(crate) fn download_links(text: &str) -> Vec<String> {
     let lower = text.to_ascii_lowercase();
     let mut starts: Vec<usize> = ["magnet:?", "ed2k://"]
         .iter()
@@ -383,7 +458,7 @@ fn ed2k_file_link(text: &str) -> Option<&str> {
 }
 
 /// A 115 share link (with its access code) in a message.
-fn share_link(text: &str) -> Option<p115_client::ShareLink> {
+pub(crate) fn share_link(text: &str) -> Option<p115_client::ShareLink> {
     let lower = text.to_ascii_lowercase();
     if !lower.contains("/s/") {
         return None;
@@ -394,7 +469,7 @@ fn share_link(text: &str) -> Option<p115_client::ShareLink> {
 use crate::routes::emby::compat::percent_decode_query_val as percent_decode;
 
 /// Display name of a magnet (`dn`) or ed2k link.
-fn link_name(link: &str) -> String {
+pub(crate) fn link_name(link: &str) -> String {
     if let Some(query) = link.strip_prefix("magnet:?") {
         if let Some(dn) = query
             .split('&')
@@ -416,7 +491,7 @@ fn link_name(link: &str) -> String {
         .unwrap_or_else(|| "ed2k 任务".to_owned())
 }
 
-fn ed2k_size(link: &str) -> Option<u64> {
+pub(crate) fn ed2k_size(link: &str) -> Option<u64> {
     link.split('|').nth(3)?.parse().ok()
 }
 
@@ -531,9 +606,17 @@ fn hit_heading(hit: &TitleHit) -> String {
 }
 
 /// Searches one resource site, or all of them; every site's releases come as a list of their
-/// own.
-async fn search_releases(out: &Out, hit: &TitleHit, source: Option<Uuid>) -> Result<(), String> {
-    let heading = esc(&hit_heading(hit));
+/// own. What is taken from them counts for `request`.
+pub(super) async fn search_releases(
+    out: &Out,
+    hit: &TitleHit,
+    source: Option<Uuid>,
+    request: Option<&MediaRequestRecord>,
+) -> Result<(), String> {
+    let heading = esc(&match request {
+        Some(r) => requests::label(&r.title, r.season),
+        None => hit_heading(hit),
+    });
     let msg = out.say(format!("🔎 正在搜索 {heading} 的资源…")).await?;
     let q = MediaQuery {
         kind: hit.kind.clone(),
@@ -541,11 +624,14 @@ async fn search_releases(out: &Out, hit: &TitleHit, source: Option<Uuid>) -> Res
         title: hit.title.clone(),
         original_title: hit.original_title.clone(),
         year: hit.year,
-        season: None,
+        season: request
+            .and_then(|r| r.season)
+            .and_then(|s| u32::try_from(s).ok()),
     };
     let media = q.tmdb_id.map(|tmdb_id| MediaRef {
         kind: q.kind.clone(),
         tmdb_id,
+        request: request.map(|r| r.id),
     });
     let mut results = match search_media(out.state(), &q, source).await {
         Ok(r) => r,
@@ -578,12 +664,7 @@ async fn search_releases(out: &Out, hit: &TitleHit, source: Option<Uuid>) -> Res
 }
 
 async fn subscribe(out: &Out, hit: &TitleHit) -> Result<(), String> {
-    let admin = UserRepo::list_public(out.state().db.pool())
-        .await
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .find(|u| u.role == UserRole::SuperAdmin && !u.disabled)
-        .ok_or_else(|| "找不到可用的管理员账号".to_owned())?;
+    let admin = out.admin().await?;
     let payload = CreateSubscriptionRequest {
         tmdb_id: hit.tmdb_id,
         media_kind: hit.kind.clone(),
@@ -594,7 +675,7 @@ async fn subscribe(out: &Out, hit: &TitleHit) -> Result<(), String> {
         overview: hit.overview.clone(),
         target_season: None,
     };
-    let (sub, created) = subscribe_title(out.state(), admin.id, payload, out.request_id())
+    let (sub, created) = subscribe_title(out.state(), admin, payload, out.request_id())
         .await
         .map_err(|e| api_err(&e))?;
     let heading = esc(&hit_heading(hit));
@@ -615,6 +696,7 @@ pub(super) async fn share_preview(
     account_id: Uuid,
     link: String,
     receive_code: Option<String>,
+    request: Option<Uuid>,
 ) -> Result<(), String> {
     let (text, page) = describe_share(out, account_id, &link, receive_code.as_deref()).await?;
     let direct = share_direct_settings(out.state())
@@ -626,6 +708,7 @@ pub(super) async fn share_preview(
             link: link.clone(),
             receive_code: page.receive_code.clone(),
             plugin_drive: false,
+            request,
         },
     )];
     if direct {
@@ -636,6 +719,7 @@ pub(super) async fn share_preview(
                 link,
                 title: Some(share_title(&page)),
                 receive_code: page.receive_code,
+                request,
             },
         ));
     }
@@ -644,12 +728,18 @@ pub(super) async fn share_preview(
 }
 
 /// Shows what a share of a plugin's drive holds; it can only be saved into the drive.
-async fn drive_share_preview(out: &Out, account_id: Uuid, link: String) -> Result<(), String> {
+async fn drive_share_preview(
+    out: &Out,
+    account_id: Uuid,
+    link: String,
+    request: Option<Uuid>,
+) -> Result<(), String> {
     let (text, _) = describe_share(out, account_id, &link, None).await?;
     let save = Action::Receive {
         link,
         receive_code: None,
         plugin_drive: true,
+        request,
     };
     let row = vec![("📥 转存入库".to_owned(), save)];
     out.send(Reply::text(text).with_buttons(vec![row])).await?;
@@ -718,6 +808,7 @@ async fn receive(
         file_ids,
         target_cid: pending_cid,
         organize_after: true,
+        work: None,
     };
     let (received, _) = start_share_receive(out.state(), req, out.request_id())
         .await
@@ -744,6 +835,7 @@ async fn ingest(
         cid: None,
         dir_name: title,
         file_ids: Vec::new(),
+        work: None,
     };
     let outcome = start_share_ingest(out.state(), req, out.request_id())
         .await
@@ -774,6 +866,7 @@ async fn offline(out: &Out, links: &[String]) -> Result<(), String> {
             subscription_id: None,
             season: None,
             episodes: &[],
+            work: None,
         };
         match download_link(out.state(), &release, true).await {
             Ok(downloader) => ok.push((name, downloader)),
@@ -916,6 +1009,7 @@ mod tests {
             link: "https://115cdn.com/s/swabc123".to_owned(),
             receive_code: Some("ADSB".to_owned()),
             plugin_drive: true,
+            request: None,
         };
         let mut v = serde_json::to_value(&a).unwrap();
         assert_eq!(v["op"], "receive");

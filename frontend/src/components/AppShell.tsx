@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useRouterState } from '@tanstack/react-router'
 import { AnimatePresence, motion } from 'motion/react'
 import { ClapperboardIcon, LogOutIcon, MessageIcon, MenuIcon, XIcon, SearchIcon } from './Icons'
@@ -6,7 +7,7 @@ import { IS_MAC, openCommandPalette } from './CommandPalette'
 import { NAV_GROUPS, type NavItem } from './nav'
 import { Button } from './Button'
 import { ThemeMenu } from './ThemeMenu'
-import { type SessionUserInfo } from '../lib/api'
+import { fetchMediaRequests, type SessionUserInfo } from '../lib/api'
 import { useLogout } from '../lib/hooks'
 import { BrandMark } from './BrandMark'
 
@@ -38,6 +39,12 @@ export function AppShell({
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const [mobileOpen, setMobileOpen] = useState(false)
   const logoutMutation = useLogout()
+  const undecided = useQuery({
+    queryKey: ['requests', 'undecided'],
+    queryFn: async () => (await fetchMediaRequests({ page: 1, pageSize: 1, status: 'pending' })).counts.pending,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  })
 
   const sidebarContent = (
     <div className="flex h-full flex-col gap-4 p-4">
@@ -119,7 +126,12 @@ export function AppShell({
           className="-mx-1 min-h-0 flex-1 space-y-5 overflow-y-auto px-1"
         >
           {NAV_GROUPS.map((group) => (
-            <NavGroup key={group.label} {...group} pathname={pathname} onNavigate={() => setMobileOpen(false)} />
+            <NavGroup
+              key={group.label}
+              {...group}
+              badges={{ '/requests': undecided.data }}
+              pathname={pathname}
+              onNavigate={() => setMobileOpen(false)} />
           ))}
         </nav>
       </div>
@@ -232,11 +244,14 @@ export function AppShell({
 function NavGroup({
   label,
   items,
+  badges,
   pathname,
   onNavigate,
 }: {
   label: string
   items: NavItem[]
+  /** How much waits on a page. */
+  badges: Partial<Record<NavItem['to'], number>>
   pathname: string
   onNavigate: () => void
 }) {
@@ -269,6 +284,14 @@ function NavGroup({
                 {item.icon}
               </span>
               <span className="relative truncate">{item.label}</span>
+              {badges[item.to] ? (
+                <span
+                  className="relative ml-auto rounded-full px-1.5 py-px text-[10px] font-semibold tabular-nums text-white"
+                  style={{ backgroundColor: 'var(--mrd-accent)' }}
+                >
+                  {badges[item.to]}
+                </span>
+              ) : null}
             </Link>
           )
         })}

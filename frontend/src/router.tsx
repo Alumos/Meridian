@@ -30,6 +30,7 @@ const NowPlayingPage = lazyRouteComponent(() => import('./pages/NowPlayingPage')
 const OverviewPage = lazyRouteComponent(() => import('./pages/OverviewPage'), 'OverviewPage')
 const PluginsPage = lazyRouteComponent(() => import('./pages/PluginsPage'), 'PluginsPage')
 const PresetsPage = lazyRouteComponent(() => import('./pages/PresetsPage'), 'PresetsPage')
+const RequestsPage = lazyRouteComponent(() => import('./pages/RequestsPage'), 'RequestsPage')
 const SettingsPage = lazyRouteComponent(() => import('./pages/SettingsPage'), 'SettingsPage')
 const SetupWizardPage = lazyRouteComponent(() => import('./pages/SetupWizardPage'), 'SetupWizardPage')
 const StoragePage = lazyRouteComponent(() => import('./pages/StoragePage'), 'StoragePage')
@@ -62,9 +63,12 @@ function RootLayout() {
 
 function RequireAuth({
   adminOnly = false,
+  requestersToo = false,
   render,
 }: {
   adminOnly?: boolean
+  /** Also open to people allowed to request titles. */
+  requestersToo?: boolean
   render: (user: SessionUserInfo) => ReactNode
 }) {
   const health = useQuery({
@@ -87,7 +91,7 @@ function RequireAuth({
   if (me.isError || !me.data) {
     return <Navigate to="/login" replace />
   }
-  if (adminOnly && me.data.role !== 'super_admin') {
+  if (adminOnly && me.data.role !== 'super_admin' && !(requestersToo && me.data.can_request)) {
     return <Navigate to="/cinema" replace />
   }
   return (
@@ -225,7 +229,13 @@ const organizeRoute = createRoute({
 const discoverRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/discover',
-  component: withPage(() => <RequireAuth adminOnly render={(user) => <DiscoverPage user={user} />} />, DiscoverPage),
+  component: withPage(() => <RequireAuth adminOnly requestersToo render={(user) => <DiscoverPage user={user} />} />, DiscoverPage),
+})
+
+const requestsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/requests',
+  component: withPage(() => <RequireAuth adminOnly render={(user) => <RequestsPage user={user} />} />, RequestsPage),
 })
 
 const cinemaRoute = createRoute({
@@ -350,6 +360,7 @@ const routeTree = rootRoute.addChildren([
   filesRoute,
   presetsRoute,
   discoverRoute,
+  requestsRoute,
   automationRoute,
   workflowEditorRoute,
   doctorRoute,

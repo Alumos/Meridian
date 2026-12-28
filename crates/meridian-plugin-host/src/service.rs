@@ -55,6 +55,9 @@ pub struct Notification {
     pub card: Option<MediaCard>,
     /// The titles of a digest covering many at once, for the same channels.
     pub digest: Vec<MediaCard>,
+    /// Media requests it announces and what sets them apart (the season), so a channel with
+    /// buttons can offer to decide on them.
+    pub requests: Vec<(Uuid, String)>,
 }
 
 /// One title of a notification, e.g. a work that was just added to a library.

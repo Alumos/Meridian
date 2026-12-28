@@ -7,6 +7,7 @@ import {
   ArrowLeftIcon,
   CheckIcon,
   ClapperboardIcon,
+  CompassIcon,
   CopyIcon,
   LogOutIcon,
   SearchIcon,
@@ -50,6 +51,8 @@ export function CinemaNavBar({
   const embyServerName = brandingQuery.data?.emby_server_name || 'Meridian'
   const serverOrigin = typeof window !== 'undefined' ? absoluteUrl('') : 'http://127.0.0.1:8080'
 
+  const canRequest = user.role !== 'super_admin' && user.can_request
+
   const tabs: { value: CinemaCategoryFilter; label: string }[] = [
     { value: 'all', label: '首页' },
     { value: 'movie', label: '电影' },
@@ -66,15 +69,17 @@ export function CinemaNavBar({
             {backToCinema ? (
               <Link
                 to="/cinema"
+                aria-label="返回影院首页"
                 className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-black/5 dark:hover:bg-white/10"
                 style={{ color: 'var(--mrd-text-secondary)' }}
               >
                 <ArrowLeftIcon size={15} />
-                <span>返回影院首页</span>
+                <span className="hidden sm:inline">返回影院首页</span>
               </Link>
             ) : null}
 
-            <Link to="/cinema" className="flex items-center gap-2.5">
+            {/* On a phone the search needs its room. */}
+            <Link to="/cinema" className={`${canRequest && onSearchChange ? 'hidden sm:flex' : 'flex'} items-center gap-2.5`}>
               <div
                 className="flex h-8 w-8 items-center justify-center rounded-xl"
                 style={{ backgroundColor: 'var(--mrd-accent-soft)', color: 'var(--mrd-accent)' }}
@@ -122,6 +127,13 @@ export function CinemaNavBar({
                   aria-label="搜索影库影片"
                 />
               </div>
+            ) : null}
+
+            {canRequest ? (
+              <LinkButton to="/discover" variant="tonal" aria-label="求片">
+                <CompassIcon size={14} />
+                <span className="hidden sm:inline">求片</span>
+              </LinkButton>
             ) : null}
 
             <Button variant="ghost" onClick={() => setEmbyModalOpen(true)} title="Infuse / VidHub / Emby 直连参数">

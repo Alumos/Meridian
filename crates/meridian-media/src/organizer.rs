@@ -5,6 +5,7 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
@@ -109,6 +110,55 @@ pub enum OrganizeActionMode {
     Organize,
 }
 
+/// The film or season the files of a scan are for, chosen by someone beforehand: they are
+/// identified as this work whatever they are called.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ChosenWork {
+    pub tmdb_id: u64,
+    pub title: String,
+    pub year: Option<i16>,
+    pub movie: bool,
+    /// Taken for files that name no season.
+    pub season: Option<i32>,
+}
+
+impl ChosenWork {
+    /// A folder name that alone is enough to identify the work, should another scan come first.
+    #[must_use]
+    pub fn folder_name(&self) -> String {
+        const MAX_TITLE_CHARS: usize = 60;
+        let title: String = self
+            .title
+            .chars()
+            .map(|c| {
+                if c.is_control() || "/\\:*?\"<>|[]{}".contains(c) {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .take(MAX_TITLE_CHARS)
+            .collect();
+        let mut name = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        if let Some(year) = self.year {
+            let _ = write!(name, " ({year})");
+        }
+        if let Some(season) = self.season {
+            let _ = write!(name, " S{season:02}");
+        }
+        let _ = write!(name, " [tmdbid={}]", self.tmdb_id);
+        name.trim().to_owned()
+    }
+
+    const fn kind_hint(&self) -> MediaKindHint {
+        if self.movie {
+            MediaKindHint::Movie
+        } else {
+            MediaKindHint::Series
+        }
+    }
+}
+
 /// Request parameters for triggering a scan + organize pipeline run.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OrganizeScanRequest {
@@ -125,6 +175,8 @@ pub struct OrganizeScanRequest {
     /// Share selection for [`ScanSourceMode::P115Share`].
     #[serde(default)]
     pub share: Option<ShareScanSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<ChosenWork>,
 }
 
 const fn default_max_items() -> usize {
@@ -337,6 +389,8 @@ struct RunState {
     stored_works: HashMap<(Uuid, String, String), Option<MediaItemDetail>>,
     /// Files a better version replaced.
     replaced: Vec<Uuid>,
+    /// Season of [`ChosenWork`].
+    chosen_season: Option<i32>,
 }
 
 type TmdbCache = Arc<RwLock<Option<([u8; 32], TmdbClient)>>>;
@@ -1330,6 +1384,12 @@ impl MediaPipelineService {
             }
         }
 
+        if let Some(work) = &req.work {
+            for input in &mut discovered_items {
+                input.transfer_anchor = Some(ExternalAnchor::Tmdb(work.tmdb_id));
+            }
+        }
+
         let protected_cids = if req.action_mode == OrganizeActionMode::Organize
             && let Some(acct_id) = active_account_id
             && discovered_items
@@ -1344,6 +1404,7 @@ impl MediaPipelineService {
         let mut run = RunState {
             use_fast_upsert_cache: true,
             expected: self.expected_works().await,
+            chosen_season: req.work.as_ref().and_then(|w| w.season),
             ..RunState::default()
         };
         let mut report = OrganizeBatchReport {
@@ -1413,7 +1474,7 @@ impl MediaPipelineService {
                         active_ai.as_ref(),
                         protected_cids.as_ref(),
                         &mut run,
-                        None,
+                        req.work.as_ref().map(ChosenWork::kind_hint),
                         None,
                         prepared.next(),
                     )
@@ -2480,7 +2541,7 @@ impl MediaPipelineService {
 
         // L1 Shortcut: SHA-1 memory -> explicit TMDb anchor -> IMDb lookup -> L4 search & score (+ AI fallback)
         // A file being identified again gets everything anew.
-        let first_time = existing_log_id.is_none() && kind_override.is_none();
+        let first_time = existing_log_id.is_none();
         let expected = StoredSlot::expected(&parsed, rule_out.episode_offset, &run.expected)
             .filter(|s| first_time && explicit_lib.is_none_or(|l| l.id == s.item.library_id));
         let details = match &expected {
@@ -2538,13 +2599,20 @@ impl MediaPipelineService {
             };
 
         let is_series = details.media_kind != "movie";
-        let effective_parsed_season = parsed.season.or(ai_season_override);
         let raw_ep = parsed
             .episodes
             .first()
             .copied()
             .or(ai_episode_override)
             .unwrap_or(1);
+        // Episodes numbered across seasons go beyond the chosen one and are aligned as usual.
+        let chosen_season = run.chosen_season.filter(|season| {
+            details
+                .seasons
+                .iter()
+                .any(|s| s.season_number == *season && s.episode_count >= raw_ep)
+        });
+        let effective_parsed_season = parsed.season.or(ai_season_override).or(chosen_season);
         let mut season_rule_override = None;
         let (aligned_season, aligned_episode) = if let Some(slot) = &expected {
             slot.slot()
@@ -6854,28 +6922,13 @@ mod tests {
         assert_eq!(kept.status, "indexed");
     }
 
-    /// `MERIDIAN_UPGRADE_TEST_DATABASE_URL=… cargo test -p meridian-media -- --ignored takes_over`.
-    #[tokio::test]
-    #[ignore = "needs an empty database in MERIDIAN_UPGRADE_TEST_DATABASE_URL"]
-    #[allow(clippy::too_many_lines)]
-    async fn a_better_version_takes_over_metadata_and_progress() {
-        let url = std::env::var("MERIDIAN_UPGRADE_TEST_DATABASE_URL").unwrap();
-        let pool = PgPool::connect(&url).await.unwrap();
-        meridian_db::MIGRATOR.run(&pool).await.unwrap();
-        let server = MockServer::start().await;
-        Mock::given(path("/movie/603"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "id": 603, "title": "The Matrix", "original_title": "The Matrix",
-                "release_date": "1999-03-30", "overview": "A hacker."
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
+    /// A pipeline over `inbox` and `library` in a new temporary folder, with `server` as `TMDb`.
+    async fn local_pipeline(pool: &PgPool, server: &MockServer) -> (MediaPipelineService, PathBuf) {
         let vault = Arc::new(SecretVault::new(
             meridian_core::vault::MasterKey::from_bytes([0; 32]),
         ));
         SecretRepo::upsert_scoped_secret(
-            &pool,
+            pool,
             &vault,
             SecretScope::System,
             TMDB_SECRET_PURPOSE,
@@ -6900,7 +6953,7 @@ mod tests {
             (SCRAPER_SETTINGS_KEY, json!(scraper)),
             (STORAGE_PATHS_KEY, json!(paths)),
         ] {
-            SystemSettingsRepo::upsert_json(&pool, key, &value, None)
+            SystemSettingsRepo::upsert_json(pool, key, &value, None)
                 .await
                 .unwrap();
         }
@@ -6911,6 +6964,28 @@ mod tests {
             StoragePool::new(pool.clone(), vault),
             LocalFsService::new(vec![root.clone()]),
         );
+        (service, root)
+    }
+
+    /// `MERIDIAN_UPGRADE_TEST_DATABASE_URL=… cargo test -p meridian-media -- --ignored takes_over`.
+    #[tokio::test]
+    #[ignore = "needs an empty database in MERIDIAN_UPGRADE_TEST_DATABASE_URL"]
+    #[allow(clippy::too_many_lines)]
+    async fn a_better_version_takes_over_metadata_and_progress() {
+        let url = std::env::var("MERIDIAN_UPGRADE_TEST_DATABASE_URL").unwrap();
+        let pool = PgPool::connect(&url).await.unwrap();
+        meridian_db::MIGRATOR.run(&pool).await.unwrap();
+        let server = MockServer::start().await;
+        Mock::given(path("/movie/603"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "id": 603, "title": "The Matrix", "original_title": "The Matrix",
+                "release_date": "1999-03-30", "overview": "A hacker."
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (service, root) = local_pipeline(&pool, &server).await;
+        let (inbox, library) = (root.join("inbox"), root.join("library"));
         sqlx::query("INSERT INTO libraries (name, media_kind, root_path, delivery_mode, cloud_action) VALUES ('m', 'movie', $1, 'hardlink', 'hardlink')")
             .bind(library.display().to_string())
             .execute(&pool)
@@ -6929,6 +7004,7 @@ mod tests {
                 max_items: 10,
                 run_probe: Some(false),
                 share: None,
+                work: None,
             };
             let service = service.clone();
             async move { service.run_scan_and_organize(req, None).await.unwrap() }
@@ -7002,6 +7078,103 @@ mod tests {
         assert!(!Path::new(&old_path).exists());
         assert!(Path::new(&now[0].2).exists());
         assert_eq!(current().await, now);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_chosen_works_folder_names_it() {
+        let mut work = ChosenWork {
+            tmdb_id: 4321,
+            title: "某剧: 第一/二部 [测试]".to_owned(),
+            year: Some(2020),
+            movie: false,
+            season: Some(2),
+        };
+        assert_eq!(
+            work.folder_name(),
+            "某剧 第一 二部 测试 (2020) S02 [tmdbid=4321]"
+        );
+        let path = format!("115://a/{}/03.mkv", work.folder_name());
+        let input = reconstruct_input_from_source_path(&path);
+        let parsed = parse_media_filename(&input.file_name, input.parent_dir.as_deref(), None);
+        assert_eq!(parsed.season, Some(2), "{parsed:?}");
+        assert_eq!(parsed.episodes, [3], "{parsed:?}");
+        work.title = "很".repeat(200);
+        assert!(work.folder_name().ends_with("S02 [tmdbid=4321]"));
+        assert!(work.folder_name().len() <= 255);
+    }
+
+    /// `MERIDIAN_CHOSEN_TEST_DATABASE_URL=… cargo test -p meridian-media -- --ignored chosen`.
+    #[tokio::test]
+    #[ignore = "needs an empty database in MERIDIAN_CHOSEN_TEST_DATABASE_URL"]
+    async fn files_go_to_the_chosen_work_whatever_their_names() {
+        let url = std::env::var("MERIDIAN_CHOSEN_TEST_DATABASE_URL").unwrap();
+        let pool = PgPool::connect(&url).await.unwrap();
+        meridian_db::MIGRATOR.run(&pool).await.unwrap();
+        // It knows no search, so a name can lead nowhere.
+        let server = MockServer::start().await;
+        Mock::given(path("/tv/4321"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "id": 4321, "name": "某剧", "original_name": "Some Show",
+                "first_air_date": "2020-01-01",
+                "seasons": [
+                    { "season_number": 1, "episode_count": 12 },
+                    { "season_number": 2, "episode_count": 10 }
+                ]
+            })))
+            .mount(&server)
+            .await;
+        let (service, root) = local_pipeline(&pool, &server).await;
+        sqlx::query("INSERT INTO libraries (name, media_kind, root_path, delivery_mode, cloud_action) VALUES ('t', 'tv', $1, 'hardlink', 'hardlink')")
+            .bind(root.join("library").display().to_string())
+            .execute(&pool)
+            .await
+            .unwrap();
+        for name in [
+            "Another.Show.E03.1080p.mkv",
+            "Another.Show.S01E04.1080p.mkv",
+        ] {
+            let file = std::fs::File::create(root.join("inbox").join(name)).unwrap();
+            file.set_len(DEFAULT_MIN_MEDIA_BYTES * 2).unwrap();
+        }
+        let report = service
+            .run_scan_and_organize(
+                OrganizeScanRequest {
+                    source_mode: ScanSourceMode::LocalDir,
+                    action_mode: OrganizeActionMode::Organize,
+                    library_id: None,
+                    account_id: None,
+                    remote_cid: None,
+                    local_dir: Some(root.join("inbox").display().to_string()),
+                    max_items: 10,
+                    run_probe: Some(false),
+                    share: None,
+                    work: Some(ChosenWork {
+                        tmdb_id: 4321,
+                        title: "某剧".to_owned(),
+                        year: Some(2020),
+                        movie: false,
+                        season: Some(2),
+                    }),
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(report.indexed, 2, "{:?}", report.items);
+        let slots: Vec<(String, i32, i32)> = sqlx::query_as(
+            "SELECT i.title, e.season_number, e.episode_number FROM media_files f \
+             JOIN media_items i ON i.id = f.media_item_id \
+             JOIN media_episodes e ON e.id = f.episode_id ORDER BY 2, 3",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        // A season in the name counts; the chosen one stands in where there is none.
+        assert_eq!(
+            slots,
+            [("某剧".to_owned(), 1, 4), ("某剧".to_owned(), 2, 3)]
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 

@@ -18,10 +18,13 @@ const CHANNELS_KEY: &str = "acquisition.channels";
 /// Limits shared by every channel, from before each had its own.
 const SHARED_LIMITS_KEY: &str = "acquisition.points";
 const MAX_POINTS: u32 = 100_000;
+/// What a channel's currency is called unless an administrator names it.
+pub const DEFAULT_UNIT: &str = "积分";
+const MAX_UNIT_CHARS: usize = 8;
 
 /// How automatic downloads use one search plugin. Zero limits take only free and already
 /// unlocked releases.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ChannelConfig {
     /// `instance_slug` of the plugin instance, which a restored backup keeps.
@@ -32,6 +35,30 @@ pub struct ChannelConfig {
     pub per_day: u32,
     /// On one film or series altogether; `None` is unlimited.
     pub per_title: Option<u32>,
+    /// What the site calls its points.
+    pub unit: String,
+}
+
+impl Default for ChannelConfig {
+    fn default() -> Self {
+        Self {
+            slug: String::new(),
+            enabled: false,
+            per_release: 0,
+            per_day: 0,
+            per_title: None,
+            unit: DEFAULT_UNIT.to_owned(),
+        }
+    }
+}
+
+fn clean_unit(raw: &str) -> String {
+    let unit: String = raw.trim().chars().take(MAX_UNIT_CHARS).collect();
+    if unit.is_empty() {
+        DEFAULT_UNIT.to_owned()
+    } else {
+        unit
+    }
 }
 
 /// Channels in order of preference; `None` until an administrator saves them.
@@ -133,6 +160,7 @@ fn configure<'a>(
                 per_release: limits.per_release.min(MAX_POINTS),
                 per_day: limits.per_day.min(MAX_POINTS),
                 per_title: None,
+                unit: DEFAULT_UNIT.to_owned(),
             };
             (usize::MAX, config)
         })
@@ -152,6 +180,7 @@ pub async fn save_channels(
         c.per_release = c.per_release.min(MAX_POINTS);
         c.per_day = c.per_day.min(MAX_POINTS);
         c.per_title = c.per_title.map(|p| p.min(MAX_POINTS));
+        c.unit = clean_unit(&c.unit);
     }
     for c in old.channels.unwrap_or_default() {
         if !channels.iter().any(|n| n.slug == c.slug) {
@@ -437,6 +466,7 @@ mod tests {
             per_release,
             per_day,
             per_title,
+            unit: DEFAULT_UNIT.to_owned(),
         }
     }
 
@@ -481,6 +511,16 @@ mod tests {
         let ranks: Vec<usize> = configs.iter().map(|(rank, _)| *rank).collect();
         assert_eq!(ranks, [1, 0, usize::MAX]);
         assert_eq!(configs[2].1, channel("new", 0, 0, None), "spends nothing");
+    }
+
+    #[test]
+    fn channels_name_their_currency() {
+        let old: ChannelConfig =
+            serde_json::from_value(json!({ "slug": "a", "enabled": true })).unwrap();
+        assert_eq!(old.unit, "积分", "settings saved before units had names");
+        assert_eq!(clean_unit("  魔力值 "), "魔力值");
+        assert_eq!(clean_unit(" "), "积分");
+        assert_eq!(clean_unit("一二三四五六七八九").chars().count(), 8);
     }
 
     #[test]

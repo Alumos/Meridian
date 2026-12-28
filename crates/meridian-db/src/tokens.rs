@@ -19,6 +19,7 @@ pub struct ActiveSessionRecord {
     pub max_concurrent_streams: i32,
     pub personal_p115_acct_id: Option<Uuid>,
     pub playback_account_policy: String,
+    pub can_request: bool,
     pub expires_at: Option<OffsetDateTime>,
 }
 
@@ -83,6 +84,7 @@ impl TokenRepo {
                    u.max_concurrent_streams,
                    u.personal_p115_acct_id,
                    u.playback_account_policy,
+                   u.can_request,
                    t.expires_at
             FROM api_tokens t
             INNER JOIN users u ON u.id = t.user_id

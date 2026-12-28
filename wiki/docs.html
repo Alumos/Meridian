@@ -51,6 +51,7 @@
     <a href="#quality">洗版与重复清理</a>
     <a href="#files">文件管理与分享入库</a>
     <a href="#discover">发现与订阅</a>
+    <a href="#requests">求片管理</a>
     <a href="#cinema">内置影院</a>
     <a href="#automation">自动化</a>
     <a href="#plugins">插件中心</a>
@@ -107,7 +108,7 @@
       <ol>
         <li><a href="#users"><span>01</span>用户与权限</a></li>
         <li><a href="#cinema"><span>02</span>内置影院</a></li>
-        <li><a href="#discover"><span>03</span>发现与订阅</a></li>
+        <li><a href="#requests"><span>03</span>求片管理</a></li>
       </ol>
     </div>
     <div class="stage">
@@ -494,13 +495,14 @@
     <li><strong>磁力链和 ed2k</strong>：一条消息可以带多个链接，优先交给 <a href="#plugins-offline115">115 离线下载</a>，完成后自动整理入库。</li>
     <li><strong>入库卡片</strong>：在某个对话里转存、分享入库或离线下载后，之后 24 小时内的新入库会以带海报的卡片发到这个对话，内容与 <a href="#plugins-telegram">Telegram 机器人</a> 的入库推送相同；配置了机器人时，Telegram 也照常收到。</li>
     <li><strong>搜片</strong>：<code>/search 片名</code>，点结果查看海报和简介，再 <span class="ui">订阅</span>，或者搜资源：<span class="ui">聚合搜索</span> 一次问遍所有开启的资源站，也可以只点其中一个来源。结果按来源分开列出，勾选、翻页和批量获取的方式与 <a href="#plugins-telegram">Telegram 机器人</a> 相同。没有接入 AI 模型时，直接发片名也会搜片。</li>
+    <li><strong>处理求片</strong>：点输入框上方的 <span class="ui">处理求片</span> 或发送 <code>/requests</code>，列出待处理的 <a href="#requests">求片</a>，点开后可以同意、拒绝、选资源，或者发来链接入库。</li>
     <li><strong>快捷入口</strong>：输入框上方的 <span class="ui">最近入库</span>、<span class="ui">下载任务</span>、<span class="ui">帮助</span>，对应 <code>/recent</code>、<code>/tasks</code>、<code>/help</code>。</li>
   </ul>
 
   <h2 id="assistant-ai">接入 AI 模型</h2>
   <p>助手使用 <a href="#connect-ai">AI 辅助识别</a> 里配置的接口和模型，填好接口密钥并选好模型即可，页面右上角会显示当前模型。之后链接和命令以外的消息都交给模型回答，它可以：</p>
   <ul>
-    <li>按片名搜片、查看最近入库和下载任务，结果以卡片和按钮展示；</li>
+    <li>按片名搜片、查看求片、最近入库和下载任务，结果以卡片和按钮展示；</li>
     <li>读取近期的应用日志、失败的 Emby/Jellyfin 请求和最近 24 小时失败的后台任务，帮你找出问题。点 <span class="ui">排查日志</span> 可以直接让它检查一遍。</li>
   </ul>
   <p>模型只能读，不能修改 Meridian 的任何设置、文件、媒体库或任务；转存、入库、下载、订阅只能由你自己点按钮完成。日志发给模型之前会隐藏 IP、邮箱和长令牌，回复下方会注明这次读取了哪些日志。应用日志只缓存在内存里，重启后清空。</p>
@@ -779,7 +781,7 @@
 <section id="discover" data-title="发现与订阅">
   <div class="crumb">日常使用</div>
   <h1>发现与订阅</h1>
-  <p class="lead">入口：侧边栏 <span class="ui">发现与订阅</span>。浏览热门片单，对照库内是否已有，一键追踪剧集缺失的集数，家庭成员也可以在这里求片。需要先配置 TMDb。</p>
+  <p class="lead">入口：侧边栏 <span class="ui">发现与订阅</span>。浏览热门片单，对照库内是否已有，一键追踪剧集缺失的集数。有求片权限的家庭成员也能打开这一页，向管理员 <a href="#requests">求片</a>。需要先配置 TMDb。</p>
   <figure class="shot"><a href="assets/shots/discover.jpg" target="_blank" rel="noopener"><img src="assets/shots/discover.jpg" alt="发现与订阅" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
   <h2 id="discover-browse">片单与搜索</h2>
   <p>片单分两行选择：上面一行选来源，下面一行选具体片单。<span class="ui">热门榜单</span> 里有 <span class="ui">本周综合热门</span>、<span class="ui">热门电影</span>、<span class="ui">热门剧集</span>、<span class="ui">高分口碑电影</span>、<span class="ui">热门动画</span>；<span class="ui">Bangumi</span> 里有 <a href="#discover-bangumi">排行</a>，安装 Bangumi 新番日历插件后，还有本周新番和周一到周日；其他榜单插件各占一个来源。也可以搜索任意电影、剧集或动画。每张海报都会标出是否已入库，片单底部可以翻页。</p>
@@ -793,12 +795,11 @@
     <li>排行结果缓存一天，第一次打开某一页需要几秒钟。</li>
   </ul>
   <p>Meridian 暂不提供豆瓣榜单，因为豆瓣没有开放接口。</p>
-  <h2 id="discover-track">追踪与求片</h2>
+  <h2 id="discover-track">追踪订阅</h2>
   <ul>
     <li>管理员可以直接 <strong>追踪</strong> 一部剧，默认跟踪它的最新一季。订阅后马上开始找资源，卡片上会写明最近一次搜索的结果。</li>
     <li>电影入库后自动移出订阅列表。剧集补齐已有的集后显示 <span class="ui">已全部入库</span>，继续等新的集；这一季集齐并且不会再更新时（剧已完结，或已经出了下一季）才移出。手动转存、下载或扫描入库的也一样算。</li>
-    <li>家庭成员提交的求片显示为 <span class="ui">待管理员审批</span>，管理员可以批准（<span class="ui">已批准并加入追踪</span>）或婉拒。</li>
-    <li>订阅和求片列表每页 20 条，标签上的数字是全部订阅数和待审批的求片数。</li>
+    <li>订阅列表每页 20 条，标签上的数字是全部订阅数。</li>
   </ul>
   <h2 id="discover-resources">按片搜资源</h2>
   <p>管理员把鼠标移到海报上，点放大镜图标 <span class="ui">搜资源</span>（触屏设备上直接显示），Meridian 会同时问遍所有打开的搜索插件（<a href="#plugins-torznab">Torznab 搜索</a>、<a href="#plugins-re0">RE0</a>、<a href="#plugins-anime-bt">动漫资源站</a>）。每个插件是一个渠道，先搜到的可以先看，不用等其他渠道。</p>
@@ -829,9 +830,10 @@
     <li>下载失败时，在 <a href="#plugins-notify">消息通知</a> 里打开 <span class="ui">订阅下载与完成</span> 就能收到提醒，订阅卡片上把鼠标移到失败记录可以看到原因。</li>
   </ul>
   <h3 id="discover-points">资源渠道</h3>
-  <p>每个开启的搜索插件就是一个渠道。点 <span class="ui">追踪订阅</span> 标签右侧的 <span class="ui">资源渠道</span>，设置订阅和洗版怎么使用它们：</p>
+  <p>每个开启的搜索插件就是一个渠道。点 <span class="ui">发现与订阅</span> 或 <a href="#requests">求片管理</a> 右上角的 <span class="ui">资源渠道</span>，设置订阅、求片和洗版怎么使用它们：</p>
   <ul>
-    <li><strong>顺序</strong>：点箭头往前移。画质接近时，优先用排在前面的渠道。</li>
+    <li><strong>顺序</strong>：点上下箭头调整。画质接近时，优先用排在前面的渠道。</li>
+    <li><strong>货币名称</strong>：这个渠道怎么称呼它的积分，例如 <code>积分</code>、<code>金币</code>。资源价格、花费和提示都会用这个名称。</li>
     <li><strong>开关</strong>：关掉的渠道不参与自动下载和洗版，仍然可以在 <span class="ui">搜资源</span> 里手动使用。</li>
   </ul>
   <p>有些渠道（如 <a href="#plugins-re0">RE0</a>）的资源要花积分，每个渠道的上限各自计算：</p>
@@ -849,6 +851,36 @@
     <li><strong>未播出</strong>：播出日期还没到。</li>
   </ul>
   <p>今天会用描边标出。日历只统计追踪中的剧集和动画，不包括电影。</p>
+</section>
+
+<!-- ================= requests ================= -->
+<section id="requests" data-title="求片管理">
+  <div class="crumb">日常使用</div>
+  <h1>求片管理</h1>
+  <p class="lead">入口：侧边栏 <span class="ui">求片管理</span>，待处理的数量显示在旁边。家庭成员找片、提交求片，管理员同意后自动去找资源。</p>
+  <h2 id="requests-ask">家庭成员怎么求片</h2>
+  <ol>
+    <li>管理员在 <a href="#users">用户与权限</a> 里为这个账号打开 <span class="ui">允许求片</span>，默认关闭。</li>
+    <li>成员登录后，影院顶栏出现 <span class="ui">求片</span>，点开就是 <a href="#discover">发现与订阅</a> 的片单和搜索。</li>
+    <li>在海报上点 <span class="ui">求片</span>，剧集选择要哪几季，可以写一句附言，然后 <span class="ui">提交求片</span>。每一季单独处理，已经在库里的季不能选。</li>
+    <li><span class="ui">我的求片</span> 显示每条的进度和管理员的回复。处理之前可以修改或撤回，入库后直接点 <span class="ui">去观看</span>。</li>
+  </ol>
+  <h2 id="requests-handle">处理求片</h2>
+  <div class="table-wrap"><table>
+    <tr><th>操作</th><th>效果</th></tr>
+    <tr><td><span class="ui">同意</span></td><td>和管理员自己订阅一样：加入 <a href="#discover-track">追踪订阅</a>，马上按 <a href="#discover-points">资源渠道</a> 的顺序和上限找资源、扣积分、下载入库</td></tr>
+    <tr><td><span class="ui">拒绝</span></td><td>可以附上一句回复，成员能看到。之后仍然可以改为同意</td></tr>
+    <tr><td><span class="ui">选资源</span></td><td>列出各渠道搜到的资源，自己挑一个，见 <a href="#discover-resources">按片搜资源</a></td></tr>
+    <tr><td><span class="ui">贴链接</span></td><td>渠道里没有时，粘贴从别处找到的 115 或夸克分享链接、磁力链、ed2k，直接为这条求片入库，不花渠道积分</td></tr>
+  </table></div>
+  <ul>
+    <li>贴的链接会按求片的那部作品和那一季入库，文件名乱也不影响识别；文件名里写明了季数的，以文件名为准。交给 qBittorrent 等下载插件时，要在插件里填好 <span class="ui">保存位置</span> 才能做到这一点。</li>
+    <li>夸克分享需要先安装并登录 <a href="#plugins-quark">夸克网盘</a> 插件。</li>
+    <li>只要这部电影或这一季在库里齐了，求片就自动变成 <span class="ui">已入库</span>，不管资源是怎么来的。几个人求了同一部，同意一次全部生效。</li>
+    <li>同意之后，卡片上会写明找资源的结果和已经花掉的积分。找到的资源超出上限时不会扣分，可以调高上限，或改用 <span class="ui">选资源</span>、<span class="ui">贴链接</span>。</li>
+    <li><span class="ui">新增求片</span> 可以替家人登记；每条求片都能修改附言和回复，还没开始找资源的可以改季，也能删除。删除求片不会取消已经建立的订阅。</li>
+  </ul>
+  <p>在 <a href="#assistant">助手</a> 和 <a href="#plugins-telegram">Telegram 机器人</a> 里发 <code>/requests</code>，可以做同样的处理。</p>
 </section>
 
 <!-- ================= cinema ================= -->
@@ -971,7 +1003,7 @@
   <p><span class="ui">推送内容</span> 里选择要推送哪些消息：</p>
   <ul>
     <li><strong>影片入库</strong>：整理任务结束后十几秒内发送；整理还在进行时，等入库停下 2 分钟再发（一直有新文件入库时最多等 30 分钟），所以一整部剧只发一条，写明入库了哪些季和多少集，例如 <code>S01–S05 · 5 季 · 120 集</code>。每部新入库的影片单独一条，包含片名、年份、TMDB 编号、评分与类型、本次入库的季集、画质（分辨率、片源、编码、HDR、音轨、码率、体积）、入库方式（转存入库、分享入库或本地入库）和简介。同一批入库超过 6 部时（例如批量整理），合成一条汇总消息，剧集同样写明季集。</li>
-    <li><strong>家人求片</strong>：家庭成员提交求片时。</li>
+    <li><strong>家人求片</strong>：家庭成员提交 <a href="#requests">求片</a> 时。Telegram 里的这条消息带海报，可以直接同意、拒绝、选资源或发链接。</li>
     <li><strong>工作流出错</strong>：任意工作流运行失败时，附上失败原因。</li>
     <li><strong>订阅下载与完成</strong>：订阅开始下载、下载失败，以及订阅全部入库时。</li>
   </ul>
@@ -988,9 +1020,10 @@
   <p>入库卡片包含大图、评分、画质、音轨、字幕、大小、入库方式和 TMDB 链接，简介点一下展开；同一部剧的多集合成一张，大小是这些集的总和。一次入库超过 6 部时，合并成一张汇总表。卡片用到 Telegram 的表格排版，显示不出来时请把 Telegram 客户端更新到最新版。</p>
   <p>在机器人里可以：</p>
   <ul>
-    <li><strong>底部菜单</strong>：<span class="ui">搜片</span>、<span class="ui">最近入库</span>、<span class="ui">下载任务</span>、<span class="ui">帮助</span>，也可以用 <code>/search</code>、<code>/recent</code>、<code>/tasks</code>、<code>/help</code>。</li>
+    <li><strong>底部菜单</strong>：<span class="ui">搜片</span>、<span class="ui">求片</span>、<span class="ui">最近入库</span>、<span class="ui">下载任务</span>、<span class="ui">帮助</span>，也可以用 <code>/search</code>、<code>/requests</code>、<code>/recent</code>、<code>/tasks</code>、<code>/help</code>。</li>
     <li><strong>搜片</strong>：直接发片名，点结果查看海报、简介和是否已在库中，再 <span class="ui">订阅</span> 或搜资源。<span class="ui">聚合搜索</span> 一次问遍所有开启的搜索插件，也可以只点其中一个来源（例如 RE0 或蜜柑计划）；只开启了一个搜索插件时，按钮是 <span class="ui">搜资源</span>。</li>
     <li><strong>挑选资源</strong>：每个来源的结果单独一条消息，每页 10 条。点编号勾选，可以翻页继续勾，也可以 <span class="ui">全选本页</span>，再点 <span class="ui">获取所选</span> 一次取走：磁力链交给下载器，115 分享逐个列出内容供你选择入库方式；需要积分的资源会先在按钮上标出合计。没取成功的仍保持勾选，可以再试。列表两小时没有操作后失效，重新搜索即可。</li>
+    <li><strong>处理求片</strong>：列出待处理的 <a href="#requests">求片</a>，点开后可以同意、拒绝、选资源；点 <span class="ui">发链接</span> 后 10 分钟内发来的分享链接、磁力链或 ed2k 会用来满足这条求片。</li>
     <li><strong>网盘分享链接</strong>：发送链接（带访问码的整段分享文字也可以），机器人列出分享内容，选 <span class="ui">转存入库</span>（存进待整理目录后自动整理）或 <span class="ui">分享入库</span>（不占网盘空间，需开启「分享直连」，见 <a href="#files-share">分享入库</a>）。夸克的分享链接同样可以发，见 <a href="#plugins-quark">夸克网盘</a>。</li>
     <li><strong>磁力链和 ed2k</strong>：一条消息可以带多个链接，优先交给 <a href="#plugins-offline115">115 离线下载</a>，下载完成后自动整理入库，入库后收到卡片推送。</li>
   </ul>
@@ -1142,12 +1175,13 @@
   <div class="table-wrap"><table>
     <tr><th>角色</th><th>能做什么</th></tr>
     <tr><td><span class="ui">超级管理员</span></td><td>全部后台功能</td></tr>
-    <tr><td><span class="ui">家庭成员</span></td><td>使用内置影院与客户端播放，可以求片</td></tr>
+    <tr><td><span class="ui">家庭成员</span></td><td>使用内置影院与客户端播放</td></tr>
     <tr><td><span class="ui">访客</span></td><td>只能观看被授权的媒体库</td></tr>
   </table></div>
   <p>每个账号还可以设置：</p>
   <ul>
     <li><strong>可见媒体库</strong>：例如只给孩子开放动画库。</li>
+    <li><strong>允许求片</strong>：可以浏览发现页的片单、搜索影片并提交 <a href="#requests">求片</a>，默认关闭。</li>
     <li><strong>分级上限</strong>：例如 <code>PG-13</code>，留空表示不限制。</li>
     <li><strong>专属 115 播放小号</strong>：这个账号播放时固定用哪个 115 账号取直链；选 <span class="ui">跟随片源默认账号</span> 则走播放分流池。</li>
   </ul>

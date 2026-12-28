@@ -5,20 +5,24 @@
 use std::collections::HashSet;
 
 use futures_util::future::join_all;
-use meridian_db::{AcquisitionRepo, NewAcquisitionParams, PluginInstanceRecord};
-use meridian_media::{parse_media_filename, release_names_title};
+use meridian_db::{AcquisitionRepo, NewAcquisitionParams, PluginInstanceRecord, RequestRepo};
+use meridian_media::{ChosenWork, parse_media_filename, release_names_title};
 use meridian_plugin_host::{ResourceCandidate, ResourceQuery};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::acquisition::{
-    RAPID_DOWNLOADER, is_season_token, magnet_hash, pending_target, pick_downloader,
+    Downloader, RAPID_DOWNLOADER, is_season_token, magnet_hash, pending_target, pick_downloader,
     pick_offline115, served_by, submit, workspace_account,
 };
 use crate::rapid_ingest::{enqueue_rapid_transfer, parse_rapid_plan};
+use crate::requests;
+use crate::routes::shares::work_folder;
 use crate::state::AppState;
-use crate::unlock::{Channels, Purchase, ResolveError, book, resolve_link, unlock_cost, work_key};
+use crate::unlock::{
+    Channel, Channels, Purchase, ResolveError, book, resolve_link, unlock_cost, work_key,
+};
 
 /// The title being searched.
 #[derive(Debug, Deserialize)]
@@ -45,6 +49,8 @@ pub struct FoundRelease {
 pub struct SourceResults {
     pub instance_id: Uuid,
     pub name: String,
+    /// What the site calls its points.
+    pub unit: String,
     pub releases: Vec<FoundRelease>,
     pub error: Option<String>,
 }
@@ -100,6 +106,9 @@ pub enum RapidPreviewResponse {
 pub struct MediaRef {
     pub kind: String,
     pub tmdb_id: i64,
+    /// The media request it is fetched for.
+    #[serde(default)]
+    pub request: Option<Uuid>,
 }
 
 /// What became of a taken release.
@@ -189,7 +198,7 @@ fn names_title(q: &MediaQuery, release: &str) -> bool {
 
 async fn search_one(
     state: &AppState,
-    inst: &PluginInstanceRecord,
+    Channel { inst, config }: &Channel,
     q: &MediaQuery,
     names: &[String],
 ) -> SourceResults {
@@ -221,6 +230,7 @@ async fn search_one(
     SourceResults {
         instance_id: inst.id,
         name: inst.display_name.clone(),
+        unit: config.unit.clone(),
         releases,
         error,
     }
@@ -238,12 +248,12 @@ pub async fn search_media(
     q: &MediaQuery,
     source: Option<Uuid>,
 ) -> Result<Vec<SourceResults>, String> {
-    let mut searchers = search_sources(state).await?;
+    let mut searchers = Channels::load(state).await?.list;
     if searchers.is_empty() {
         return Err("没有开启的搜索插件".to_owned());
     }
     if let Some(source) = source {
-        searchers.retain(|inst| inst.id == source);
+        searchers.retain(|c| c.inst.id == source);
         if searchers.is_empty() {
             return Err("这个搜索插件已关闭".to_owned());
         }
@@ -255,7 +265,7 @@ pub async fn search_media(
     Ok(join_all(
         searchers
             .iter()
-            .map(|inst| search_one(state, inst, q, &names)),
+            .map(|channel| search_one(state, channel, q, &names)),
     )
     .await)
 }
@@ -502,8 +512,33 @@ pub async fn preview_rapid_plan(
 }
 
 /// Takes one release found by `search_media`: plugins that hand out links only on request
-/// (paid shares, torrent pages) do so in their `resolve` action.
+/// (paid shares, torrent pages) do so in their `resolve` action. A media request it is for is
+/// then in progress; a share still has to be taken.
 pub async fn take_release(state: &AppState, req: &TakeRequest) -> Result<TakeOutcome, String> {
+    let request = match req.media.as_ref().and_then(|m| m.request) {
+        Some(id) => RequestRepo::find(state.db.pool(), id)
+            .await
+            .map_err(|e| e.to_string())?,
+        None => None,
+    };
+    let work = request.as_ref().and_then(requests::chosen_work);
+    let outcome = take(state, req, work.as_ref()).await?;
+    if let Some(r) = request {
+        let activity = match &outcome {
+            TakeOutcome::Share { .. } => return Ok(outcome),
+            TakeOutcome::Download { downloader } => format!("已交给 {downloader} 下载"),
+            TakeOutcome::Rapid { .. } => "正在秒传到网盘".to_owned(),
+        };
+        requests::release_taken(state, r.id, &activity).await;
+    }
+    Ok(outcome)
+}
+
+async fn take(
+    state: &AppState,
+    req: &TakeRequest,
+    work: Option<&ChosenWork>,
+) -> Result<TakeOutcome, String> {
     let (inst, resolved) = resolve_candidate(state, req, true).await?;
     let c = &req.candidate;
     let link = match resolved {
@@ -547,6 +582,7 @@ pub async fn take_release(state: &AppState, req: &TakeRequest) -> Result<TakeOut
         subscription_id,
         season,
         episodes: &episodes,
+        work,
     };
     let downloader = download_link(state, &release, false).await?;
     Ok(TakeOutcome::Download { downloader })
@@ -564,6 +600,8 @@ pub(crate) struct ReleaseLink<'a> {
     pub subscription_id: Option<Uuid>,
     pub season: Option<i32>,
     pub episodes: &'a [i32],
+    /// What it is, when known: it is then downloaded into a folder named after it.
+    pub work: Option<&'a ChosenWork>,
 }
 
 /// Hands `release` to a downloader and records it, so the tracker organizes the finished
@@ -586,9 +624,30 @@ pub(crate) async fn download_link(
             .await?
             .ok_or_else(|| "没有开启的下载插件".to_owned())?
     };
-    let task = submit(state, &dl, release.link).await;
+    let mut dl = dl;
+    if let (
+        Some(work),
+        Downloader::Offline115 {
+            account_id,
+            save_cid,
+            ..
+        },
+    ) = (release.work, &mut dl)
+    {
+        *save_cid = work_folder(state, *account_id, save_cid, work)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let folder = release
+        .work
+        .map(ChosenWork::folder_name)
+        .unwrap_or_default();
+    let task = submit(state, &dl, release.link, &folder).await;
     let dl_inst = dl.instance();
-    let target = dl.target();
+    let mut target = dl.target();
+    if let (Some(work), Downloader::Offline115 { .. }) = (release.work, &dl) {
+        target["work"] = json!(work);
+    }
     let params = NewAcquisitionParams {
         subscription_id: release.subscription_id,
         media_item_id: None,

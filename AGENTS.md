@@ -34,7 +34,7 @@
 - 扫描按大小和网盘文件 ID 判断同名字幕是否换过，换过就重新下载，`origin = 'generated'` 的不动。写出的路径要记进整理日志的 `generated_local_paths`，撤销和删除靠它清理。
 - 用户删除的分享文件记在 `deleted_share_files`（按分享码 + 文件编号，不分账号），扫描分享时跳过；直接勾选文件或已重新入库的不跳过。只有用户主动删除才走 `delete_for_user`（网页删除任务、Emby 删除），失效分享清理、数据清理等维护删除用 `delete_media_scope`，不能记。
 - 批量探测只走 `probe_queue.rs`：全进程共用一个 `LinkGate`，同一时间只探测一个文件，间隔从上一个结束后算起（默认 5 秒，最短 3 秒），不要再加并发。115 CDN 会随机重置连接，这不是风控：失败的文件排到最后，隔 1、2、5 分钟换新直链重试，连续断开就暂停；接口明确报限流或风控才立即停止。任务走单独的 `PROBE_LANE`，等待时不堵扫描。
-- ffprobe 不直接读网盘：`probe/single_line.rs` 在本机回环上给它供数，自己用一条长连接按小段顺序取，每段读完整。断线按 `probe::RECONNECT_DELAYS` 最多重连 4 次（0.5、1、2、4 秒，整次探测合计），403 等明确拒绝不重连；探测结束后必须停止重连，否则会和下一个文件抢连接。MP4 原生探测和字幕下载用同一组间隔，断线原因连同 CDN 主机名记进日志，不能记整条直链。MP4 原生探测重连用完后不再交给 ffprobe。直接把直链交给 ffprobe 时，它每次跳转都会新开连接，和旧连接重叠，115 会重置。
+- ffprobe 不直接读网盘：`probe/single_line.rs` 在本机回环上给它供数，自己用一条长连接按小段顺序取，每段读完整。断线按 `probe::RECONNECT_DELAYS` 最多重连 4 次（0.5、1、2、4 秒，整次探测合计），403 等明确拒绝不重连；探测结束后必须停止重连，否则会和下一个文件抢连接。MP4 原生探测和字幕下载用同一组间隔，断线原因连同 CDN 主机名记进日志，不能记整条直链。MP4 原生探测重连用完后不再交给 ffprobe。直接把直链交给 ffprobe 时，它每次跳转都会新开连接，和旧连接重叠，115 会重置。一次探测最多读 48 MB；MKV 里超过 1 MB 的内封附件（多是字体）由 `mkv_text.rs` 的 `hide_large_attachments` 改标成填充，让 ffprobe 跳过，不要靠调高上限解决。
 - 转码器回环拉 115 时不跟随 302，由 `transcode/relay.rs` 转发：同一文件只保留一条上游连接，新请求先结束旧的。ffmpeg 拖动时先开新连接再关旧连接，115 会重置同一直链上并行的读取。
 - 网页影院的内封文字字幕由 `embedded_subtitle.rs` 按 MKV 的 Cues 逐句读，从播放位置开始，同一文件同时只读一条轨，读完存到 `<图片缓存目录>/subtitles/`。没读完时应答带 `X-Subtitle-Pending: 1`，前端（`subtitleTrack.ts`）隔几秒重取。读取用的 UA 必须和转码器的 `PROBE_USER_AGENT` 不同，否则两边会读到同一条直链。
 - 网页播放器界面用 ArtPlayer（`frontend/src/lib/artPlayer.ts`，播放时才加载）。字幕走浏览器原生字幕轨（`subtitleTrack.ts`），保留 ASS 的位置和样式；弹幕由 `DanmakuLayer.tsx` 画在 canvas 上，官方弹幕插件只提供开关和设置面板，不要把弹幕列表传给它：它每次都遍历全部弹幕，几万条时会卡。传给 ArtPlayer 的文字会当 HTML 插入，来自文件的名称必须先转义（`playerMenus.ts` 的 `escape`）。

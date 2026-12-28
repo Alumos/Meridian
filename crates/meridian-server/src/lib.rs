@@ -1,5 +1,6 @@
 //! Single-port (`:8080`) Axum router assembly and middleware stack (`DOC-02` & `DOC-04`).
 
+pub mod account_relink;
 pub mod acquisition;
 pub mod assistant;
 pub mod auth_middleware;

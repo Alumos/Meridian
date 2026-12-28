@@ -57,6 +57,9 @@ pub const TOPIC_SHARE_CONVERT: &str = "share.convert";
 /// Instant-uploads plugin-provided files into 115 with remote range signing.
 pub const TOPIC_P115_RAPID: &str = "p115.rapid";
 
+/// Finds the files of a removed 115 account again.
+pub const TOPIC_ACCOUNT_RELINK: &str = "account.relink";
+
 /// Topics that can run for many minutes; they get a lane of their own so scans and
 /// organizing never wait behind them.
 const SLOW_TOPICS: &[&str] = &[
@@ -64,6 +67,7 @@ const SLOW_TOPICS: &[&str] = &[
     TOPIC_SHARE_PATROL,
     TOPIC_SHARE_CONVERT,
     TOPIC_P115_RAPID,
+    TOPIC_ACCOUNT_RELINK,
 ];
 
 /// Downloads that go on for hours at a gentle pace, in a lane where nothing waits for them.
@@ -78,6 +82,7 @@ const SIDE_TOPICS: &[&str] = &[
     TOPIC_SHARE_PATROL,
     TOPIC_SHARE_CONVERT,
     TOPIC_P115_RAPID,
+    TOPIC_ACCOUNT_RELINK,
     TOPIC_SUBTITLE_DOWNLOAD,
     TOPIC_PROBE_BATCH,
 ];
@@ -660,6 +665,9 @@ async fn execute_topic(
             serde_json::to_value(
                 crate::database_cleanup::run(state, &request.kinds, progress, cancel).await,
             )
+        }
+        TOPIC_ACCOUNT_RELINK => {
+            serde_json::to_value(crate::account_relink::run(state, progress, cancel).await?)
         }
         TOPIC_REIDENTIFY_LOGS => {
             return run_reidentify_job(state, job, progress, cancel)

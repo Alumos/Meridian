@@ -123,6 +123,10 @@ function jobOutcome(job: OutboxJobRecord): string {
     const failed = n('failed_count')
     return `清理 ${n('removed') ?? 0} 条${failed ? ` · 失败 ${failed}` : ''}`
   }
+  if (job.topic === 'account.relink') {
+    const missing = n('missing')
+    return `找回 ${n('relinked') ?? 0} 个文件${missing ? ` · 没找到 ${missing} 个` : ''}`
+  }
   if (job.topic === 'media.refresh_metadata') {
     const missing = [r.has_poster ? null : '海报', r.has_backdrop ? null : '背景'].filter(Boolean)
     return `更新 ${n('episodes') ?? 0} 集${missing.length ? ` · 仍缺${missing.join('、')}` : ''}`

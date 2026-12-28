@@ -33,6 +33,8 @@ use crate::routes::records::{PageQuery, default_page_size};
 use crate::state::AppState;
 
 const DISCOVER_CACHE_TTL_SECS: u64 = 600;
+/// Charts of other sites change a few times a day.
+const PLUGIN_CHART_CACHE_TTL_SECS: u64 = 3600;
 const SEASON_CACHE_TTL_SECS: u64 = 6 * 3600;
 const CALENDAR_MAX_DAYS: i64 = 62;
 /// A fully mapped Bangumi page barely changes within a day.
@@ -374,7 +376,7 @@ async fn plugin_page(
         .await?;
     state
         .cache
-        .set_json(&key, &page, DISCOVER_CACHE_TTL_SECS)
+        .set_json(&key, &page, PLUGIN_CHART_CACHE_TTL_SECS)
         .await;
     Ok(page)
 }

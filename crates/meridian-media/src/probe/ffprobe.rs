@@ -21,7 +21,7 @@ use crate::error::MediaError;
 
 use super::disc::{DISC_FORMAT_LONG_NAME, DiscError, probe_disc};
 use super::native::probe_native;
-use super::reader::{AsyncRangeReader, DISC_BUDGET, UPSTREAM_DENIED};
+use super::reader::{AsyncRangeReader, CONNECTION_LOST, DISC_BUDGET, UPSTREAM_DENIED};
 use super::single_line::SingleLine;
 
 const NATIVE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -215,6 +215,12 @@ impl MediaProbeRunner {
                     return Err(MediaError::SafetyBlocked(
                         "上游拒绝 Range 读取，未重试媒体探测".to_owned(),
                     ));
+                }
+                // `ffprobe` would only add connections to a link that keeps dropping them.
+                Err(CONNECTION_LOST) => {
+                    return Err(MediaError::FfprobeFailed(format!(
+                        "I/O error: {CONNECTION_LOST}"
+                    )));
                 }
                 Err(reason) => tracing::debug!(reason, "native probe fell back to ffprobe"),
             }

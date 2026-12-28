@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use meridian_core::outbound::{error_chain, shared_default_client};
 use meridian_db::{
     DbError, GeneratedSubtitle, MediaRepo, MediaSubtitleRecord, OrganizeRepo, PlayableFileInfo,
     PlaybackRepo, SubtitleRepo, parse_share_node_file_id,
@@ -21,6 +22,7 @@ use uuid::Uuid;
 
 use crate::error::MediaError;
 use crate::organizer::{MediaPipelineService, TaskProgress, resolve_backfill_target};
+use crate::probe::{RECONNECT_DELAYS, log_lost_connection};
 use crate::scanner::stop_requested;
 use crate::subtitle::{MAX_SUBTITLE_FETCH_BYTES, decode_subtitle_bytes, export_file_name};
 
@@ -620,34 +622,54 @@ impl MediaPipelineService {
     }
 }
 
+/// Downloads a subtitle, connecting again when the drive drops the connection. An answer such as
+/// 403 is final, and so is a timeout: a player may be waiting.
 async fn download_capped(url: &str) -> Result<Vec<u8>, String> {
-    let client = meridian_core::outbound::shared_default_client()
-        .map_err(|_| "无法创建下载客户端".to_owned())?;
+    let mut delays = (1..).zip(RECONNECT_DELAYS);
+    loop {
+        let err = match download_once(url).await {
+            Ok(done) => return done,
+            Err(err) => err.without_url(),
+        };
+        if err.is_timeout() {
+            return Err("下载字幕失败：网盘响应超时".to_owned());
+        }
+        if let Some(status) = err.status() {
+            return Err(format!("下载字幕失败：网盘返回 {}", status.as_u16()));
+        }
+        let reason = error_chain(&err);
+        let Some((reconnect, delay)) = delays.next() else {
+            tracing::warn!(%reason, "subtitle connection lost, giving up");
+            return Err("下载字幕失败：网盘多次断开连接，请稍后再试".to_owned());
+        };
+        log_lost_connection(url, &reason, reconnect);
+        tokio::time::sleep(delay).await;
+    }
+}
+
+async fn download_once(url: &str) -> reqwest::Result<Result<Vec<u8>, String>> {
+    let client = shared_default_client()?;
     let mut response = client
         .get(url)
         .timeout(Duration::from_secs(30))
         .header(reqwest::header::USER_AGENT, SUBTITLE_FETCH_UA)
         .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|err| format!("下载字幕失败：{}", err.without_url()))?;
+        .await?
+        .error_for_status()?;
     let mut body = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|err| format!("下载字幕失败：{}", err.without_url()))?
-    {
+    while let Some(chunk) = response.chunk().await? {
         body.extend_from_slice(&chunk);
         if body.len() > MAX_SUBTITLE_FETCH_BYTES {
-            return Err("字幕文件超过 10 MiB 上限".to_owned());
+            return Ok(Err("字幕文件超过 10 MiB 上限".to_owned()));
         }
     }
-    Ok(body)
+    Ok(Ok(body))
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use meridian_core::{AppConfig, SecretVault, StoragePathsConfig};
     use meridian_db::{MediaFileRecord, MediaRepo, PgPool, SystemSettingsRepo};
@@ -656,6 +678,7 @@ mod tests {
         LocalFsService, StoragePool,
     };
     use serde_json::json;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use wiremock::matchers::path;
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -737,6 +760,47 @@ mod tests {
             is_text_subtitle: true,
             within_size_limit: true,
         }
+    }
+
+    /// Drops its first `drops` connections, then answers each with `answer`; counts them all.
+    async fn flaky(drops: usize, answer: &'static str) -> (String, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/s?sig=secret", listener.local_addr().unwrap());
+        let connections = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&connections);
+        tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                if count.fetch_add(1, Ordering::SeqCst) < drops {
+                    continue;
+                }
+                let _ = socket.read(&mut [0; 1024]).await;
+                let _ = socket.write_all(answer.as_bytes()).await;
+            }
+        });
+        (url, connections)
+    }
+
+    #[tokio::test]
+    async fn a_dropped_download_is_repeated_and_a_refused_one_is_not() {
+        let limit = RECONNECT_DELAYS.len();
+        let fine = "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\ntext";
+        let denied = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        let ((flaky_url, _), (denied_url, asked), (dead_url, tried)) =
+            tokio::join!(flaky(limit, fine), flaky(0, denied), flaky(99, fine));
+        let (late, refused, dead) = tokio::join!(
+            download_capped(&flaky_url),
+            download_capped(&denied_url),
+            download_capped(&dead_url),
+        );
+        assert_eq!(late.unwrap(), b"text");
+        assert_eq!(refused.unwrap_err(), "下载字幕失败：网盘返回 403");
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            dead.unwrap_err(),
+            "下载字幕失败：网盘多次断开连接，请稍后再试"
+        );
+        assert_eq!(tried.load(Ordering::SeqCst), limit + 1);
     }
 
     /// `MERIDIAN_SUBTITLE_TEST_DATABASE_URL=… cargo test -p meridian-media -- --ignored beside_the_strm`.

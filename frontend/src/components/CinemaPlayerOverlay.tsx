@@ -493,8 +493,10 @@ export function CinemaPlayerOverlay({
       replay({ force: true, keepVideo: video.error.code !== MediaError.MEDIA_ERR_DECODE })
       return
     }
+    const damaged = session?.probe_status === 'failed' && !/\.iso$/i.test(session.file_name)
     setCodecError(
-      session?.browser_compat_hint ||
+      (damaged && '这个文件的媒体信息也读不出来，内容可能已损坏，建议更换来源。') ||
+        session?.browser_compat_hint ||
         '当前浏览器原生播放器无法解码该视频格式或音轨。你可以切换 Safari、复制播放链接到 IINA / VLC，或用 Infuse / VidHub 原盘播放。',
     )
   })

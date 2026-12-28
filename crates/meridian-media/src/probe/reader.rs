@@ -5,8 +5,11 @@ use std::io::SeekFrom;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
+use meridian_core::outbound::{error_chain, shared_default_client};
 use reqwest::{StatusCode, Url, header};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+use super::{RECONNECT_DELAYS, log_lost_connection};
 
 const BLOCK: usize = 128 * 1024;
 const CACHE_BLOCKS: usize = 4;
@@ -22,6 +25,8 @@ pub(super) const DISC_BUDGET: Budget = Budget {
 };
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) const UPSTREAM_DENIED: &str = "upstream denied the ranged request";
+/// Dropped again after every reconnect.
+pub(super) const CONNECTION_LOST: &str = "range connection lost";
 
 /// How much one reader may fetch: block size, cached blocks, requests and total bytes.
 #[derive(Clone, Copy)]
@@ -46,6 +51,7 @@ pub(super) struct AsyncRangeReader {
     blocks: VecDeque<(u64, Bytes)>,
     reads: usize,
     bytes_left: usize,
+    reconnects: usize,
 }
 
 enum Source {
@@ -67,6 +73,7 @@ impl AsyncRangeReader {
             blocks: VecDeque::new(),
             reads: 0,
             bytes_left: MAX_BYTES,
+            reconnects: 0,
         }
     }
 
@@ -168,9 +175,19 @@ impl AsyncRangeReader {
                     .map_err(|_| "local read failed")?;
                 Bytes::from(data)
             }
-            Source::Http { url, user_agent } => {
-                http_block(url, user_agent, self.len, start, size).await?
-            }
+            Source::Http { url, user_agent } => loop {
+                let reason = match http_block(url, user_agent, self.len, start, size).await {
+                    Ok(data) => break data,
+                    Err(Trouble::Answer(reason)) => return Err(reason),
+                    Err(Trouble::Connection(reason)) => reason,
+                };
+                let Some(&delay) = RECONNECT_DELAYS.get(self.reconnects) else {
+                    return Err(CONNECTION_LOST);
+                };
+                self.reconnects += 1;
+                log_lost_connection(url.as_str(), &reason, self.reconnects);
+                tokio::time::sleep(delay).await;
+            },
             #[cfg(test)]
             Source::Memory(data) => {
                 let from = usize::try_from(start).map_err(|_| "invalid range")?;
@@ -185,15 +202,28 @@ impl AsyncRangeReader {
     }
 }
 
+enum Trouble {
+    /// No answer, or one cut short; worth another connection.
+    Connection(String),
+    Answer(&'static str),
+}
+
+impl From<&'static str> for Trouble {
+    fn from(reason: &'static str) -> Self {
+        Self::Answer(reason)
+    }
+}
+
 async fn http_block(
     url: &Url,
     ua: &str,
     total: u64,
     start: u64,
     size: usize,
-) -> Result<Bytes, &'static str> {
+) -> Result<Bytes, Trouble> {
+    let lost = |err: reqwest::Error| Trouble::Connection(error_chain(&err.without_url()));
     let end = start + size as u64 - 1;
-    let mut res = meridian_core::outbound::shared_default_client()
+    let mut res = shared_default_client()
         .map_err(|_| "HTTP client unavailable")?
         .get(url.clone())
         .timeout(REQUEST_TIMEOUT)
@@ -202,7 +232,7 @@ async fn http_block(
         .header(header::RANGE, format!("bytes={start}-{end}"))
         .send()
         .await
-        .map_err(|_| "HTTP range request failed")?;
+        .map_err(lost)?;
     if matches!(
         res.status(),
         StatusCode::UNAUTHORIZED
@@ -210,10 +240,10 @@ async fn http_block(
             | StatusCode::TOO_MANY_REQUESTS
             | StatusCode::PROXY_AUTHENTICATION_REQUIRED
     ) {
-        return Err(UPSTREAM_DENIED);
+        return Err(UPSTREAM_DENIED.into());
     }
     if res.status() != StatusCode::PARTIAL_CONTENT {
-        return Err("server did not return partial content");
+        return Err("server did not return partial content".into());
     }
     if res
         .headers()
@@ -221,7 +251,7 @@ async fn http_block(
         .iter()
         .any(|value| !value.as_bytes().eq_ignore_ascii_case(b"identity"))
     {
-        return Err("unexpected content encoding");
+        return Err("unexpected content encoding".into());
     }
     let expected = format!("bytes {start}-{end}/{total}");
     if res
@@ -229,23 +259,23 @@ async fn http_block(
         .get(header::CONTENT_RANGE)
         .is_none_or(|actual| actual.as_bytes() != expected.as_bytes())
     {
-        return Err("unexpected Content-Range");
+        return Err("unexpected Content-Range".into());
     }
     if res
         .content_length()
         .is_some_and(|content_length| content_length != size as u64)
     {
-        return Err("unexpected range length");
+        return Err("unexpected range length".into());
     }
     let mut data = BytesMut::with_capacity(size);
-    while let Some(chunk) = res.chunk().await.map_err(|_| "range body failed")? {
+    while let Some(chunk) = res.chunk().await.map_err(lost)? {
         if chunk.len() > size - data.len() {
-            return Err("range body exceeded declared size");
+            return Err("range body exceeded declared size".into());
         }
         data.extend_from_slice(&chunk);
     }
     if data.len() != size {
-        return Err("truncated range body");
+        return Err(Trouble::Connection("数据不完整".to_owned()));
     }
     Ok(data.freeze())
 }
@@ -314,6 +344,21 @@ mod tests {
                     .unwrap();
             assert_eq!(reader.read(0, 1).await.unwrap_err(), error);
         }
+    }
+
+    #[tokio::test]
+    async fn dropped_connections_are_told_apart_from_refusals() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/x", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for _ in 0..=RECONNECT_DELAYS.len() {
+                drop(listener.accept().await.unwrap());
+            }
+        });
+        let mut reader = AsyncRangeReader::http(&url, "Pinned-UA", 12).unwrap();
+        assert_eq!(reader.read(0, 1).await.unwrap_err(), CONNECTION_LOST);
+        // Every allowed connection was used.
+        server.await.unwrap();
     }
 
     #[tokio::test]

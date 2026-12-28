@@ -408,13 +408,16 @@ pub fn ffprobe_failure_reason(detail: &str) -> String {
         ("404 not found", "115 直链已失效（404）"),
         (
             "moov atom not found",
-            "MP4 缺少索引（moov），文件可能不完整",
+            "MP4 缺少索引，文件可能不完整，建议更换来源",
         ),
         ("connection reset", "115 CDN 断开了连接"),
         ("硬超时", "探测超时"),
         ("timed out", "探测超时"),
         ("connection refused", "连接被拒绝"),
-        ("invalid data found", "无法识别的媒体格式"),
+        (
+            "invalid data found",
+            "内容不是能识别的视频，文件可能已损坏，建议更换来源",
+        ),
         ("end of file", "文件不完整或读取中断"),
         ("i/o error", "115 CDN 断开了连接"),
         ("上游拒绝", "115 CDN 拒绝读取"),
@@ -631,6 +634,10 @@ mod tests {
             ),
             "115 直链拒绝访问（403）"
         );
+        let damaged = ffprobe_failure_reason(
+            "ffprobe 退出码 Some(1): http://127.0.0.1:4000/media: Invalid data found when processing input",
+        );
+        assert!(damaged.contains("可能已损坏"), "{damaged}");
         assert_eq!(
             ffprobe_failure_reason("ffprobe 探测超过 25 秒硬超时，已强制终止子进程"),
             "探测超时"

@@ -7,6 +7,7 @@
 //! connection, which the next file on the same CDN host goes on using.
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, PoisonError};
 use std::time::Duration;
 
@@ -20,14 +21,14 @@ use meridian_core::outbound::{error_chain, shared_default_client};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
+use super::{RECONNECT_DELAYS, log_lost_connection};
+
 /// Ranges start small, since most files are understood from their first bytes, and grow.
 const FIRST_PIECE: u64 = 256 * 1024;
 const LARGEST_PIECE: u64 = 2 * 1024 * 1024;
 /// Most that one probe may read; `ffprobe` itself stops at about 10 MB of media.
 const MAX_BYTES: usize = 48 * 1024 * 1024;
 const PIECE_TIMEOUT: Duration = Duration::from_secs(12);
-/// Wait before the only reconnect of a probe.
-const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 
 struct Remote {
     url: String,
@@ -35,6 +36,8 @@ struct Remote {
     /// Held while a range is fetched, so there is never a second connection.
     fetched: Mutex<Fetched>,
     error: StdMutex<Option<String>>,
+    /// The probe is over: a read still under way must not connect again.
+    closed: AtomicBool,
 }
 
 #[derive(Default)]
@@ -43,7 +46,8 @@ struct Fetched {
     pieces: Vec<(u64, Bytes)>,
     bytes: usize,
     next_len: u64,
-    reconnected: bool,
+    /// Connections opened again so far, over the whole probe.
+    reconnects: usize,
 }
 
 /// A remote file served on loopback for as long as this lives.
@@ -55,6 +59,7 @@ pub(super) struct SingleLine {
 
 impl Drop for SingleLine {
     fn drop(&mut self) {
+        self.remote.closed.store(true, Ordering::Relaxed);
         self.server.abort();
     }
 }
@@ -69,6 +74,7 @@ impl SingleLine {
                 ..Fetched::default()
             }),
             error: StdMutex::new(None),
+            closed: AtomicBool::new(false),
         });
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
         let address = format!("http://{}/media", listener.local_addr()?);
@@ -196,18 +202,22 @@ impl Fetched {
             .total
             .map_or(u64::MAX, |total| total - 1)
             .min(at + self.next_len - 1);
-        let (bytes, total) = match remote.fetch(at, last).await {
-            Err(Trouble::Connection(reason)) if !self.reconnected => {
-                tracing::debug!(%reason, "probe connection lost, reconnecting once");
-                self.reconnected = true;
-                tokio::time::sleep(RECONNECT_DELAY).await;
-                remote.fetch(at, last).await
+        let (bytes, total) = loop {
+            let reason = match remote.fetch(at, last).await {
+                Ok(got) => break got,
+                Err(Trouble::Answer(reason)) => return Err(reason),
+                Err(Trouble::Connection(reason)) => reason,
+            };
+            let Some(&delay) = RECONNECT_DELAYS.get(self.reconnects) else {
+                return Err(reason);
+            };
+            self.reconnects += 1;
+            log_lost_connection(&remote.url, &reason, self.reconnects);
+            tokio::time::sleep(delay).await;
+            if remote.closed.load(Ordering::Relaxed) {
+                return Err(reason);
             }
-            other => other,
-        }
-        .map_err(|trouble| match trouble {
-            Trouble::Connection(reason) | Trouble::Answer(reason) => reason,
-        })?;
+        };
         self.total = Some(total);
         self.bytes += bytes.len();
         self.next_len = (self.next_len * 2).min(LARGEST_PIECE);
@@ -275,7 +285,7 @@ impl Remote {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
     /// A keep-alive server for `data` that resets its first `resets` connections and counts them.
@@ -354,9 +364,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_lost_connection_is_opened_once_more_and_no_further() {
+    async fn lost_connections_are_opened_again_up_to_a_limit() {
         let data = sample();
-        let (url, _) = cdn(data.clone(), 1).await;
+        let limit = RECONNECT_DELAYS.len();
+        let (url, _) = cdn(data.clone(), limit).await;
         let line = SingleLine::open(&url, "ua").await.unwrap();
         assert_eq!(read(&line, "bytes=0-").await.unwrap(), data);
 
@@ -364,9 +375,23 @@ mod tests {
         let line = SingleLine::open(&url, "ua").await.unwrap();
         assert!(read(&line, "bytes=0-").await.is_err());
         assert!(read(&line, "bytes=9-").await.is_err());
-        assert_eq!(connections.load(Ordering::SeqCst), 2);
+        assert_eq!(connections.load(Ordering::SeqCst), limit + 1);
         let reason = line.error().unwrap();
         assert!(!reason.contains("secret"), "{reason}");
         assert!(crate::MediaError::FfprobeFailed(reason).is_transient_link_error());
+    }
+
+    #[tokio::test]
+    async fn a_finished_probe_stops_reconnecting() {
+        let (url, connections) = cdn(sample(), 99).await;
+        let line = SingleLine::open(&url, "ua").await.unwrap();
+        let reading = tokio::spawn(reqwest::get(line.address().to_owned()));
+        while connections.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        drop(line);
+        let _ = reading.await;
+        tokio::time::sleep(RECONNECT_DELAYS[0] + RECONNECT_DELAYS[1]).await;
+        assert_eq!(connections.load(Ordering::SeqCst), 1);
     }
 }

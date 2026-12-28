@@ -285,12 +285,12 @@ impl ApiError {
             MediaError::ProbeUnsupported(_) => {
                 Self::conflict("PROBE_UNSUPPORTED", err.to_string(), request_id)
             }
-            MediaError::FfprobeFailed(_) => Self::new(
+            MediaError::FfprobeFailed(detail) => Self::new(
                 StatusCode::BAD_GATEWAY,
                 "ffprobe-failed",
                 "媒体流探测失败",
                 "FFPROBE_FAILED",
-                err.to_string(),
+                crate::probe_service::ffprobe_failure_reason(detail),
                 request_id,
             ),
             MediaError::AiRequest(_) => Self::new(

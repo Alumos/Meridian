@@ -6,9 +6,35 @@ mod native;
 mod reader;
 mod single_line;
 
+use std::time::Duration;
+
 pub use ffprobe::{
     MediaProbeResult, MediaProbeRunner, ProbeLink, audio_label, is_disc_image, parse_ffprobe_json,
 };
+
+/// Waits before each new connection after a drive dropped the last one while reading a file.
+/// 115 resets connections at random, mostly for a few seconds; an answer such as 403 is final.
+pub(crate) const RECONNECT_DELAYS: [Duration; 4] = {
+    let first = if cfg!(test) { 100 } else { 500 };
+    [
+        Duration::from_millis(first),
+        Duration::from_millis(first * 2),
+        Duration::from_millis(first * 4),
+        Duration::from_millis(first * 8),
+    ]
+};
+
+/// Names the CDN host only: the rest of a direct link is its signature.
+pub(crate) fn log_lost_connection(url: &str, reason: &str, reconnect: usize) {
+    let url = reqwest::Url::parse(url).ok();
+    let host = url.as_ref().and_then(reqwest::Url::host_str);
+    tracing::info!(
+        host,
+        reason,
+        reconnect,
+        "drive connection lost, reconnecting"
+    );
+}
 
 #[allow(clippy::fn_params_excessive_bools)]
 pub(crate) fn classify_hdr_label(

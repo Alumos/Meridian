@@ -193,6 +193,9 @@ pub struct LibraryDeleteTarget {
     pub media_item_id: Uuid,
     pub library_id: Uuid,
     pub title: String,
+    /// Only this episode instead of the whole title.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub episode_id: Option<Uuid>,
 }
 
 /// Payload of [`TOPIC_LIBRARY_DELETE`].
@@ -209,6 +212,8 @@ pub struct LibraryDeleteJobPayload {
 pub struct LibraryDeleteReport {
     pub total: usize,
     pub deleted_items: usize,
+    /// `deleted_items` counts single episodes, not titles.
+    pub episodes: bool,
     pub cloud_files: usize,
     pub cloud_directories: usize,
     pub local_files: usize,
@@ -276,17 +281,15 @@ pub async fn active_items(state: &AppState, topic: &str) -> Result<Vec<Uuid>, Db
     Ok(keys.iter().filter_map(|k| k.parse().ok()).collect())
 }
 
-/// Queues deleting one or more library titles on the main lane so scans and deletes serialize.
+/// Queues deleting library titles, or one episode, on the main lane so scans and deletes serialize.
 pub async fn enqueue_library_delete(
     state: &AppState,
     user: &str,
     items: Vec<LibraryDeleteTarget>,
 ) -> Result<OutboxJobRecord, DbError> {
     let (label, dedupe_key) = if items.len() == 1 {
-        (
-            format!("删除《{}》", items[0].title),
-            Some(items[0].media_item_id.to_string()),
-        )
+        let id = items[0].episode_id.unwrap_or(items[0].media_item_id);
+        (format!("删除《{}》", items[0].title), Some(id.to_string()))
     } else {
         (
             format!("批量删除《{}》等 {} 部作品", items[0].title, items.len()),
@@ -312,16 +315,18 @@ pub async fn enqueue_library_delete(
     .await
 }
 
-/// Titles included in any queued, running, or retrying [`TOPIC_LIBRARY_DELETE`] job.
-pub async fn active_library_delete_items(state: &AppState) -> Result<Vec<Uuid>, DbError> {
+/// Titles and single episodes included in any queued, running, or retrying
+/// [`TOPIC_LIBRARY_DELETE`] job.
+pub async fn active_library_deletes(state: &AppState) -> Result<Vec<Uuid>, DbError> {
     let payloads = OutboxRepo::active_payloads(state.db.pool(), TOPIC_LIBRARY_DELETE).await?;
     let mut ids = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for payload in payloads {
         if let Ok(parsed) = serde_json::from_value::<LibraryDeleteJobPayload>(payload) {
             for target in parsed.items {
-                if seen.insert(target.media_item_id) {
-                    ids.push(target.media_item_id);
+                let id = target.episode_id.unwrap_or(target.media_item_id);
+                if seen.insert(id) {
+                    ids.push(id);
                 }
             }
         }
@@ -739,8 +744,11 @@ async fn run_library_delete_job(
 ) -> Result<Value, String> {
     let payload: LibraryDeleteJobPayload = job_payload(job)?;
     let total = payload.items.len();
+    let episodes = payload.items.iter().any(|t| t.episode_id.is_some());
+    let unit = if episodes { "集" } else { "部作品" };
     let mut report = LibraryDeleteReport {
         total,
+        episodes,
         ..LibraryDeleteReport::default()
     };
     let mut stopped_early = false;
@@ -754,11 +762,19 @@ async fn run_library_delete_job(
             total,
             current: Some(format!("正在删除《{}》", target.title)),
         });
-        let scope = MediaDeleteScope::Item {
-            media_item_id: target.media_item_id,
-            library_id: target.library_id,
+        let (media_item_id, library_id) = (target.media_item_id, target.library_id);
+        let scope = match target.episode_id {
+            Some(episode_id) => MediaDeleteScope::Episode {
+                media_item_id,
+                episode_id,
+                library_id,
+            },
+            None => MediaDeleteScope::Item {
+                media_item_id,
+                library_id,
+            },
         };
-        match state.media_pipeline.delete_media_scope(&scope).await {
+        match state.media_pipeline.delete_for_user(&scope).await {
             Ok(r) => {
                 report.deleted_items += 1;
                 report.cloud_files += r.cloud_files;
@@ -780,7 +796,7 @@ async fn run_library_delete_job(
                     let remaining = total.saturating_sub(idx + 1);
                     if remaining > 0 {
                         report.failed.push(format!(
-                            "触发 115 风控或登录失效，其余 {remaining} 部作品已停止删除"
+                            "触发 115 风控或登录失效，其余 {remaining} {unit}已停止删除"
                         ));
                     }
                     stopped_early = true;
@@ -792,7 +808,7 @@ async fn run_library_delete_job(
     let _ = progress.send(TaskProgress {
         done: report.deleted_items,
         total,
-        current: Some(format!("已删除 {}/{} 部作品", report.deleted_items, total)),
+        current: Some(format!("已删除 {}/{total} {unit}", report.deleted_items)),
     });
     if !stopped_early && report.deleted_items == 0 && !report.failed.is_empty() {
         return Err(report.failed.join("；"));

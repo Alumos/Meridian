@@ -41,11 +41,22 @@ struct CloudTargets {
 
 impl MediaPipelineService {
     /// Deletes resources linked to one authorized catalog scope and removes its database records.
+    /// For upkeep such as expired shares; what the user deletes goes through
+    /// [`Self::delete_for_user`].
     pub async fn delete_media_scope(
         &self,
         scope: &MediaDeleteScope,
     ) -> Result<MediaDeleteReport, MediaError> {
-        self.delete_scope(scope, true).await
+        self.delete_scope(scope, true, false).await
+    }
+
+    /// Like [`Self::delete_media_scope`], and remembers the share files in it, so that ingesting
+    /// their share again does not bring them back.
+    pub async fn delete_for_user(
+        &self,
+        scope: &MediaDeleteScope,
+    ) -> Result<MediaDeleteReport, MediaError> {
+        self.delete_scope(scope, true, true).await
     }
 
     /// Removes every catalog entry of a plugin drive with the local files made for it, such as
@@ -59,7 +70,7 @@ impl MediaPipelineService {
                 return Ok(removed);
             }
             for scope in scopes {
-                self.delete_scope(&scope, false).await?;
+                self.delete_scope(&scope, false, false).await?;
                 removed += 1;
             }
         }
@@ -73,6 +84,7 @@ impl MediaPipelineService {
         &self,
         scope: &MediaDeleteScope,
         from_cloud: bool,
+        remember: bool,
     ) -> Result<MediaDeleteReport, MediaError> {
         let files = MediaRepo::list_delete_target_files(&self.db_pool, scope).await?;
         let file_ids: Vec<_> = files.iter().map(|f| f.media_file_id).collect();
@@ -190,6 +202,7 @@ impl MediaPipelineService {
             &node_ids,
             &removed_dirs,
             &images,
+            remember,
         )
         .await?;
         report.organize_logs = count;

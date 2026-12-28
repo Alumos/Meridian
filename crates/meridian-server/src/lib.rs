@@ -335,6 +335,14 @@ fn library_preview_routes() -> Router<AppState> {
             post(routes::library_preview::delete_items),
         )
         .route(
+            "/library-preview/items/{id}/episodes",
+            get(routes::library_preview::list_episodes),
+        )
+        .route(
+            "/library-preview/items/{id}/episodes/{episode_id}/delete",
+            post(routes::library_preview::delete_episode),
+        )
+        .route(
             "/library-preview/items/{id}/save-share",
             post(routes::library_preview::save_share),
         )

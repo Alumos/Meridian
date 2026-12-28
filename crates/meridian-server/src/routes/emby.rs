@@ -2149,7 +2149,7 @@ async fn delete_emby_targets(
             .ok()
             .flatten();
         let started = OffsetDateTime::now_utc();
-        let result = state.media_pipeline.delete_media_scope(&scope).await;
+        let result = state.media_pipeline.delete_for_user(&scope).await;
         record_media_delete(state, auth, client, scope, label, started, &result).await;
         result.map_err(|err| ApiError::from_media(&err, request_id))?;
     }

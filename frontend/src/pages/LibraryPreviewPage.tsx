@@ -156,6 +156,7 @@ export function LibraryPreviewPage({ user }: { user: SessionUserInfo }) {
         onOutboxUpdated: (job) => {
           if (!ITEM_TOPICS.includes(job.topic)) return
           void queryClient.invalidateQueries({ queryKey: ['library-preview'] })
+          if (job.topic === 'library.delete') void queryClient.invalidateQueries({ queryKey: ['series-progress'] })
           const notice = finishedJobNotice(job)
           if (notice) notify(notice)
         },
@@ -810,7 +811,7 @@ function PreviewCard({
   }
 
   const progress = item.progress
-  const tracksProgress = item.media_kind !== 'movie' && item.media_source === 'tmdb'
+  const isSeries = item.media_kind !== 'movie'
   const sub =
     item.media_kind === 'movie'
       ? [item.release_year, formatBytes(item.size_bytes)].filter(Boolean).join(' · ')
@@ -963,7 +964,7 @@ function PreviewCard({
                       补齐简中字幕
                     </Menu.Item>
                   ) : null}
-                  {tracksProgress ? (
+                  {isSeries ? (
                     <Menu.Item className={MENU_ITEM} onClick={() => actions.onProgress(item)}>
                       <TvIcon size={13} />
                       季集进度
@@ -1005,7 +1006,7 @@ function PreviewCard({
         <p className="truncate text-[13px] font-medium" title={item.original_title ?? item.title}>
           {item.title}
         </p>
-        {tracksProgress && !selecting ? (
+        {isSeries && !selecting ? (
           <button
             type="button"
             onClick={() => actions.onProgress(item)}

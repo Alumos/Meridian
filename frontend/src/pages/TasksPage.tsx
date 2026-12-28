@@ -174,7 +174,7 @@ export function describeLibraryDelete(r: Record<string, unknown>): string {
   const failed = Array.isArray(r.failed) ? r.failed.length : 0
   const detail = describeMediaDelete(r)
   return [
-    `删除 ${deleted}/${total} 部`,
+    `删除 ${deleted}/${total} ${r.episodes ? '集' : '部'}`,
     detail !== '只移除了媒体库条目' ? detail : null,
     failed ? `失败 ${failed}` : null,
   ]

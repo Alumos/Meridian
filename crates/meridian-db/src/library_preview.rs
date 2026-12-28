@@ -149,6 +149,19 @@ pub struct SavedCloudFile<'a> {
 
 pub struct LibraryPreviewRepo;
 
+/// One episode in the library, for deleting it on its own.
+#[derive(Debug, Clone, Serialize, FromRow)]
+pub struct LibraryPreviewEpisode {
+    pub id: Uuid,
+    pub season_number: i32,
+    pub episode_number: i32,
+    pub title: Option<String>,
+    /// Some of its files are read from a 115 share.
+    pub from_share: bool,
+    /// None of its files could be probed: they are probably damaged.
+    pub unreadable: bool,
+}
+
 impl LibraryPreviewRepo {
     /// Counts of every library, in library order (libraries without titles included).
     pub async fn summaries(pool: &PgPool) -> Result<Vec<LibraryPreviewSummary>, DbError> {
@@ -247,6 +260,30 @@ impl LibraryPreviewRepo {
             .await?;
         let total = rows.first().map_or(0, |r| r.total);
         Ok((rows.into_iter().map(|r| r.item).collect(), total))
+    }
+
+    /// Episodes of a series that have files, specials last.
+    pub async fn episodes(
+        pool: &PgPool,
+        item_id: Uuid,
+    ) -> Result<Vec<LibraryPreviewEpisode>, DbError> {
+        Ok(sqlx::query_as(
+            r"
+            SELECT e.id, e.season_number, e.episode_number, e.title,
+                   bool_or(COALESCE(n.is_zero_byte_share, FALSE)) AS from_share,
+                   bool_and(f.probe_status = 'failed' AND f.local_or_strm_path NOT ILIKE '%.iso'
+                            AND COALESCE(n.name, '') NOT ILIKE '%.iso') AS unreadable
+            FROM media_episodes e
+            JOIN media_files f ON f.episode_id = e.id
+            LEFT JOIN storage_nodes n ON n.id = f.storage_node_id
+            WHERE e.media_item_id = $1
+            GROUP BY e.id
+            ORDER BY e.season_number = 0, e.season_number, e.episode_number
+            ",
+        )
+        .bind(item_id)
+        .fetch_all(pool)
+        .await?)
     }
 
     /// Files served from a 115 share: those of `item_id`, or those of `share`.

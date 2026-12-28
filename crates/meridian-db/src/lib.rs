@@ -68,8 +68,8 @@ pub use discover::{
 };
 pub use error::DbError;
 pub use library_preview::{
-    LibraryPreviewFilter, LibraryPreviewItem, LibraryPreviewRepo, LibraryPreviewSummary,
-    SavedCloudFile, ShareBackedFile,
+    LibraryPreviewEpisode, LibraryPreviewFilter, LibraryPreviewItem, LibraryPreviewRepo,
+    LibraryPreviewSummary, SavedCloudFile, ShareBackedFile,
 };
 pub use media::{
     AiEpisodeTranslationPatch, AiSeasonTranslationPatch, AiTranslationUpdateParams,

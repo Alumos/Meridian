@@ -479,7 +479,7 @@ pub struct IndexedSubtitle {
     pub generated: bool,
 }
 
-/// File facts captured when a share entry was deferred.
+/// File facts captured when a share entry was deferred or deleted by the user.
 #[derive(Debug, Clone)]
 pub struct HandledShareFingerprint {
     pub size_bytes: i64,
@@ -617,6 +617,23 @@ impl MediaRepo {
                 AND (l.parse_snapshot->'input'->>'size_bytes') ~ '^[0-9]{1,18}$'",
         )
         .bind(account_id)
+        .bind(share_code)
+        .fetch_all(pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, size_bytes, sha1)| (id, HandledShareFingerprint { size_bytes, sha1 }))
+            .collect())
+    }
+
+    /// Files of a share the user deleted from the library, whichever account opened the share.
+    pub async fn list_deleted_share_fingerprints(
+        pool: &PgPool,
+        share_code: &str,
+    ) -> Result<HashMap<String, HandledShareFingerprint>, DbError> {
+        let rows = sqlx::query_as::<_, (String, i64, Option<String>)>(
+            "SELECT remote_id, size_bytes, sha1 FROM deleted_share_files WHERE share_code = $1",
+        )
         .bind(share_code)
         .fetch_all(pool)
         .await?;
@@ -1440,7 +1457,9 @@ impl MediaRepo {
         Ok(rows.into_iter().collect())
     }
 
-    /// Removes exactly the snapshot files and their unreferenced dependent records.
+    /// Removes exactly the snapshot files and their unreferenced dependent records. `remember`
+    /// notes the share files among them as deleted by the user.
+    #[allow(clippy::too_many_arguments)]
     pub async fn commit_media_delete(
         pool: &PgPool,
         scope: &MediaDeleteScope,
@@ -1449,6 +1468,7 @@ impl MediaRepo {
         storage_node_ids: &[Uuid],
         deleted_cloud_dirs: &[(Uuid, Vec<String>)],
         candidate_image_shas: &[String],
+        remember: bool,
     ) -> Result<(u64, Vec<String>), DbError> {
         let mut tx = pool.begin().await?;
         let item = scope.media_item_id();
@@ -1519,6 +1539,9 @@ impl MediaRepo {
                 .await?;
         }
         Self::unpin_borrowed_copies(&mut tx, file_ids).await?;
+        if remember {
+            Self::remember_deleted_share_files(&mut tx, storage_node_ids).await?;
+        }
         let deleted_nodes: Vec<(Uuid, Option<String>)> = sqlx::query_as(
             r"
             DELETE FROM storage_nodes n WHERE n.id = ANY($1) AND NOT n.is_dir
@@ -1543,6 +1566,28 @@ impl MediaRepo {
         let shas = Self::purge_unreferenced_image_assets(&mut tx, candidate_image_shas).await?;
         tx.commit().await?;
         Ok((logs, shas))
+    }
+
+    /// Notes the share files among `node_ids`, so that ingesting their share again skips them.
+    async fn remember_deleted_share_files(
+        tx: &mut Transaction<'_, Postgres>,
+        node_ids: &[Uuid],
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            r"
+            INSERT INTO deleted_share_files (share_code, remote_id, size_bytes, sha1)
+            SELECT DISTINCT ON (share_code, remote_id)
+                   share_code, remote_id, size_bytes, NULLIF(btrim(sha1), '')
+            FROM storage_nodes
+            WHERE id = ANY($1) AND is_zero_byte_share AND NOT is_dir AND share_code IS NOT NULL
+            ON CONFLICT (share_code, remote_id) DO UPDATE
+            SET size_bytes = EXCLUDED.size_bytes, sha1 = EXCLUDED.sha1, deleted_at = now()
+            ",
+        )
+        .bind(node_ids)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
     }
 
     /// Unpins temporary borrowed copies so the next 10-minute borrow sweep deletes the 115 copy

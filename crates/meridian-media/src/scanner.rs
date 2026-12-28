@@ -476,14 +476,15 @@ pub(crate) async fn scan_p115_share_with_cancel(
     let client = storage_pool.client_for(account_id).await?;
     let code = source.share_code.as_str();
     let receive = source.receive_code.as_deref();
-    let (indexed, handled) = tokio::try_join!(
+    let (indexed, handled, deleted) = tokio::try_join!(
         MediaRepo::list_indexed_share_fingerprints(pool, account_id, code),
         MediaRepo::list_handled_share_fingerprints(pool, account_id, code),
+        MediaRepo::list_deleted_share_fingerprints(pool, code),
     )?;
     on_progress("正在扫描分享目录…".to_owned());
     let (mut report, ids) = walk_share_batch(
         account_id, source, cursor, max_items.clamp(1, 2000), SHARE_BATCH_MAX_SNAP_PAGES,
-        &indexed, &handled, cancel, |cid| list_share_dir_all(&client, code, receive, cid, cancel),
+        &indexed, &handled, &deleted, cancel, |cid| list_share_dir_all(&client, code, receive, cid, cancel),
         |dirs, found, indexed, handled| on_progress(format!("正在扫描分享（已扫 {dirs} 个目录 · 发现 {found} 个候选 · 跳过 {indexed} 个已入库、{handled} 个已有整理记录）")),
     ).await?;
     if stop_requested(cancel) {
@@ -548,6 +549,7 @@ async fn walk_share_batch<F, Fut>(
     max_pages: usize,
     indexed: &HashMap<String, IndexedFileFingerprint>,
     handled: &HashMap<String, HandledShareFingerprint>,
+    deleted: &HashMap<String, HandledShareFingerprint>,
     cancel: Option<&AtomicBool>,
     mut list_dir: F,
     mut on_progress: impl FnMut(usize, usize, usize, usize),
@@ -574,6 +576,7 @@ where
     let mut report = ScanBatchResult::default();
     let mut ids = Vec::new();
     let (mut pages_fetched, mut dirs, mut skipped_indexed, mut skipped_handled) = (0, 0, 0, 0);
+    let mut skipped_deleted = 0;
     let mut made_progress = false;
     while let Some(frame) = stack.last_mut() {
         if stop_requested(cancel) || report.items.len() >= limit {
@@ -663,6 +666,22 @@ where
             continue;
         }
         let remote_id = share_node_remote_id(&source.share_code, entry.id);
+        // Picking the file itself brings it back; one that is in the library again stays there.
+        if !cursor.selected_ids.contains(&entry.id)
+            && !indexed.contains_key(&remote_id)
+            && deleted.get(&remote_id).is_some_and(|fp| {
+                i64::try_from(entry.size_bytes).ok() == Some(fp.size_bytes)
+                    && entry
+                        .sha1
+                        .as_deref()
+                        .filter(|s| !s.is_empty())
+                        .zip(fp.sha1.as_deref())
+                        .is_none_or(|(a, b)| a.eq_ignore_ascii_case(b))
+            })
+        {
+            skipped_deleted += 1;
+            continue;
+        }
         if handled.get(&remote_id).is_some_and(|fp| {
             i64::try_from(entry.size_bytes).ok() == Some(fp.size_bytes)
                 && match (
@@ -713,6 +732,11 @@ where
     if skipped_handled > 0 {
         report.notices.push(format!(
             "已跳过 {skipped_handled} 个已有待人工匹配或不支持记录、且未变化的分享文件"
+        ));
+    }
+    if skipped_deleted > 0 {
+        report.notices.push(format!(
+            "已跳过 {skipped_deleted} 个删除过的分享文件；要重新入库，请在分享里直接勾选它们"
         ));
     }
     report.share_continuation =
@@ -1156,6 +1180,7 @@ mod tests {
                 pages,
                 indexed,
                 &HashMap::new(),
+                &HashMap::new(),
                 None,
                 |cid| {
                     let listing = ShareDirListing {
@@ -1196,6 +1221,7 @@ mod tests {
             None,
             5,
             10,
+            &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
             Some(&flag),
@@ -1354,6 +1380,7 @@ mod tests {
             10,
             &HashMap::new(),
             &handled,
+            &HashMap::new(),
             None,
             |_| listings(),
             |_, _, _, _| {},
@@ -1371,6 +1398,7 @@ mod tests {
             10,
             &HashMap::new(),
             &handled,
+            &HashMap::new(),
             None,
             |_| listings(),
             |_, _, _, _| {},
@@ -1391,6 +1419,7 @@ mod tests {
             10,
             &HashMap::new(),
             &handled,
+            &HashMap::new(),
             None,
             |_| listings(),
             |_, _, _, _| {},
@@ -1398,6 +1427,78 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(ids, [4, 3, 2]);
+    }
+
+    #[tokio::test]
+    async fn deleted_share_files_return_only_when_picked() {
+        let dirs = HashMap::from([
+            (
+                0,
+                vec![
+                    share_node(1, "Deleted.mkv", false),
+                    share_node(2, "Show", true),
+                    share_node(5, "Restored.mkv", false),
+                    share_node(6, "Replaced.mkv", false),
+                ],
+            ),
+            (
+                2,
+                vec![
+                    share_node(3, "E01.mkv", false),
+                    share_node(4, "E02.mkv", false),
+                ],
+            ),
+        ]);
+        let gone = |size_bytes| HandledShareFingerprint {
+            size_bytes,
+            sha1: Some("AA".into()),
+        };
+        let deleted = HashMap::from([
+            ("share:test:1".to_owned(), gone(42)),
+            ("share:test:4".to_owned(), gone(42)),
+            ("share:test:5".to_owned(), gone(42)),
+            ("share:test:6".to_owned(), gone(40)),
+        ]);
+        let indexed = HashMap::from([(
+            "share:test:5".to_owned(),
+            IndexedFileFingerprint {
+                size_bytes: 40,
+                sha1: None,
+                updated_at: OffsetDateTime::UNIX_EPOCH,
+                subtitles: HashMap::new(),
+            },
+        )]);
+        for (picked, expected, note) in [
+            (vec![], vec![6, 5, 3], "跳过 2 个删除过"),
+            // A folder is not the file itself.
+            (vec!["1", "2"], vec![1, 3], "跳过 1 个删除过"),
+        ] {
+            let source = share_source(picked.into_iter().map(str::to_owned).collect());
+            let (report, ids) = walk_share_batch(
+                Uuid::nil(),
+                &source,
+                None,
+                10,
+                10,
+                &indexed,
+                &HashMap::new(),
+                &deleted,
+                None,
+                |cid| {
+                    std::future::ready(Ok(ShareDirListing {
+                        entries: dirs[&cid].clone(),
+                        title: None,
+                        pages: 1,
+                        incomplete: None,
+                    }))
+                },
+                |_, _, _, _| {},
+            )
+            .await
+            .unwrap();
+            assert_eq!(ids, expected);
+            assert!(report.notices.iter().any(|n| n.contains(note)));
+        }
     }
 
     #[tokio::test]

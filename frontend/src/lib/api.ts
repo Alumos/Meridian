@@ -2256,6 +2256,30 @@ export function fetchSeriesProgress(itemId: string) {
   return request<SeriesProgressDetail>(`/api/v1/library-preview/items/${itemId}/progress`)
 }
 
+export interface LibraryPreviewEpisode {
+  id: string
+  /** 0 for specials. */
+  season_number: number
+  episode_number: number
+  title: string | null
+  /** Some of its files are read from a 115 share. */
+  from_share: boolean
+  /** None of its files could be probed: they are probably damaged. */
+  unreadable: boolean
+  /** Queued for or undergoing deletion. */
+  deleting: boolean
+}
+
+/** Episodes of a series in the library, specials included. */
+export function fetchLibraryPreviewEpisodes(itemId: string) {
+  return request<LibraryPreviewEpisode[]>(`/api/v1/library-preview/items/${itemId}/episodes`)
+}
+
+/** Queues deleting one episode with every version of it. */
+export function deleteLibraryPreviewEpisode(itemId: string, episodeId: string) {
+  return postJson<OutboxJobRecord>(`/api/v1/library-preview/items/${itemId}/episodes/${episodeId}/delete`)
+}
+
 export function subscribeSeason(itemId: string, season: number) {
   return postJson<SeasonSubscription>(`/api/v1/library-preview/items/${itemId}/subscribe`, { season })
 }

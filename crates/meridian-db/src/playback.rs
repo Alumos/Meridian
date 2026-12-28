@@ -2320,7 +2320,7 @@ impl PlaybackRepo {
 #[cfg(test)]
 mod emby_db_tests {
     use super::*;
-    use crate::{MIGRATOR, MediaRepo};
+    use crate::{LibraryPreviewRepo, MIGRATOR, MediaRepo};
 
     #[tokio::test]
     #[ignore = "requires a separately created PostgreSQL 18 test database"]
@@ -2492,11 +2492,40 @@ mod emby_db_tests {
         let images = MediaRepo::collect_candidate_image_shas(&pool, &scope, false)
             .await
             .unwrap();
-        let (logs, purged) =
-            MediaRepo::commit_media_delete(&pool, &scope, &files[..1], &[], &[], &[], &images)
-                .await
-                .unwrap();
+        let account: Uuid = sqlx::query_scalar("INSERT INTO storage_accounts (driver_type,display_name,account_role) VALUES ('p115','test','primary') RETURNING id").fetch_one(&pool).await.unwrap();
+        let mut nodes = Vec::new();
+        for (file, id, share) in [
+            (files[0], "share:test:1", "test"),
+            (files[1], "share:test:2", "test"),
+        ] {
+            let node: Uuid = sqlx::query_scalar("INSERT INTO storage_nodes (account_id,remote_id,share_code,name,is_dir,is_zero_byte_share,size_bytes) VALUES ($1,$2,$3,$2,FALSE,TRUE,42) RETURNING id").bind(account).bind(id).bind(share).fetch_one(&pool).await.unwrap();
+            sqlx::query("UPDATE media_files SET storage_node_id = $2, probe_status = 'failed' WHERE id = $1").bind(file).bind(node).execute(&pool).await.unwrap();
+            nodes.push(node);
+        }
+        let listed = LibraryPreviewRepo::episodes(&pool, item).await.unwrap();
+        assert_eq!(
+            listed.iter().map(|e| e.id).collect::<Vec<_>>(),
+            episodes[..2]
+        );
+        assert!(listed.iter().all(|e| e.from_share && e.unreadable));
+        let (logs, purged) = MediaRepo::commit_media_delete(
+            &pool,
+            &scope,
+            &files[..1],
+            &[],
+            &nodes[..1],
+            &[],
+            &images,
+            true,
+        )
+        .await
+        .unwrap();
         assert_eq!(logs, 1);
+        let deleted = MediaRepo::list_deleted_share_fingerprints(&pool, "test")
+            .await
+            .unwrap();
+        assert_eq!(deleted.len(), 1);
+        assert_eq!(deleted["share:test:1"].size_bytes, 42);
         assert_eq!(purged, [still]);
         assert!(
             MediaRepo::resolve_delete_scope(&pool, episodes[0])
@@ -2517,10 +2546,22 @@ mod emby_db_tests {
         let images = MediaRepo::collect_candidate_image_shas(&pool, &scope, true)
             .await
             .unwrap();
-        let (_, purged) =
-            MediaRepo::commit_media_delete(&pool, &scope, &files[1..], &[], &[], &[], &images)
-                .await
-                .unwrap();
+        let (_, purged) = MediaRepo::commit_media_delete(
+            &pool,
+            &scope,
+            &files[1..],
+            &[],
+            &nodes[1..],
+            &[],
+            &images,
+            false,
+        )
+        .await
+        .unwrap();
+        let deleted = MediaRepo::list_deleted_share_fingerprints(&pool, "test")
+            .await
+            .unwrap();
+        assert_eq!(deleted.len(), 1, "upkeep deletes are not remembered");
         assert!(purged.is_empty());
         assert!(
             MediaRepo::get_image_asset_by_sha256(&pool, &artwork)

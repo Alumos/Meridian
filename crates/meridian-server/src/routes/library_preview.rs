@@ -8,8 +8,9 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
 use meridian_db::{
-    DbError, LibraryPreviewFilter, LibraryPreviewItem, LibraryPreviewRepo, LibraryPreviewSummary,
-    MediaRepo, OutboxJobRecord, SeasonSubscription, SeriesProgressRecord, SeriesProgressRepo,
+    DbError, LibraryPreviewEpisode, LibraryPreviewFilter, LibraryPreviewItem, LibraryPreviewRepo,
+    LibraryPreviewSummary, MediaDeleteScope, MediaRepo, OutboxJobRecord, SeasonSubscription,
+    SeriesProgressRecord, SeriesProgressRepo,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -19,7 +20,7 @@ use crate::auth_middleware::AdminUser;
 use crate::error::ApiError;
 use crate::outbox_worker::{
     LibraryDeleteTarget, TOPIC_CONVERT, TOPIC_REFRESH_METADATA, TOPIC_SUBTITLE_FILL, active_items,
-    active_library_delete_items, enqueue_item_job, enqueue_library_delete,
+    active_library_deletes, enqueue_item_job, enqueue_library_delete,
 };
 use crate::response::{ApiSuccess, RequestId};
 use crate::routes::discover::{CreateSubscriptionRequest, subscribe_title};
@@ -89,6 +90,15 @@ pub struct PreviewCard {
     #[serde(flatten)]
     pub item: LibraryPreviewItem,
     pub progress: Option<ProgressSummary>,
+}
+
+/// One row of `GET /api/v1/library-preview/items/{id}/episodes`.
+#[derive(Debug, Serialize)]
+pub struct EpisodeRow {
+    #[serde(flatten)]
+    pub episode: LibraryPreviewEpisode,
+    /// Queued for or undergoing deletion, alone or with its series.
+    pub deleting: bool,
 }
 
 /// One season of [`SeriesProgressDetail`].
@@ -209,7 +219,7 @@ pub async fn list_items(
     let subtitling = active_items(&state, TOPIC_SUBTITLE_FILL)
         .await
         .map_err(db_err)?;
-    let deleting = active_library_delete_items(&state).await.map_err(db_err)?;
+    let deleting = active_library_deletes(&state).await.map_err(db_err)?;
     let subtitle_fill_ready = crate::subtitle_fill::plugin_ready(&state).await;
     Ok(ApiSuccess::ok(
         ItemsPage {
@@ -267,11 +277,64 @@ pub async fn delete_items(
             media_item_id,
             library_id,
             title,
+            episode_id: None,
         })
         .collect();
     let job = enqueue_library_delete(&state, &admin.username, targets)
         .await
         .map_err(|err| ApiError::from_db(&err, &request_id))?;
+    Ok(ApiSuccess::ok(job, request_id))
+}
+
+/// `GET /api/v1/library-preview/items/{id}/episodes` lists the episodes in the library, specials
+/// included.
+pub async fn list_episodes(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    _admin: AdminUser,
+    AxumPath(id): AxumPath<Uuid>,
+) -> Result<ApiSuccess<Vec<EpisodeRow>>, ApiError> {
+    let db_err = |err| ApiError::from_db(&err, &request_id);
+    let deleting = active_library_deletes(&state).await.map_err(db_err)?;
+    let rows = LibraryPreviewRepo::episodes(state.db.pool(), id)
+        .await
+        .map_err(db_err)?
+        .into_iter()
+        .map(|episode| EpisodeRow {
+            deleting: deleting.contains(&episode.id) || deleting.contains(&id),
+            episode,
+        })
+        .collect();
+    Ok(ApiSuccess::ok(rows, request_id))
+}
+
+/// `POST /api/v1/library-preview/items/{id}/episodes/{episode_id}/delete` queues deleting one
+/// episode with every version of it.
+pub async fn delete_episode(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    AdminUser(admin): AdminUser,
+    AxumPath((id, episode_id)): AxumPath<(Uuid, Uuid)>,
+) -> Result<ApiSuccess<OutboxJobRecord>, ApiError> {
+    let db_err = |err| ApiError::from_db(&err, &request_id);
+    let scope = MediaRepo::resolve_delete_scope(state.db.pool(), episode_id)
+        .await
+        .map_err(db_err)?
+        .filter(|s| matches!(s, MediaDeleteScope::Episode { media_item_id, .. } if *media_item_id == id))
+        .ok_or_else(|| ApiError::not_found("这一集已不在媒体库中", &request_id))?;
+    let title = MediaRepo::delete_scope_label(state.db.pool(), &scope)
+        .await
+        .map_err(db_err)?
+        .unwrap_or_default();
+    let target = LibraryDeleteTarget {
+        media_item_id: id,
+        library_id: scope.library_id(),
+        title,
+        episode_id: Some(episode_id),
+    };
+    let job = enqueue_library_delete(&state, &admin.username, vec![target])
+        .await
+        .map_err(db_err)?;
     Ok(ApiSuccess::ok(job, request_id))
 }
 

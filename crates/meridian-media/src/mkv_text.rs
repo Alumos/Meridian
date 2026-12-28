@@ -8,6 +8,8 @@
 use std::fmt::Write as _;
 use std::io::Read as _;
 
+use bytes::Bytes;
+
 /// Bytes read from the start of the file to find the `SeekHead`, `Info` and `Tracks`.
 pub const HEAD_BYTES: u64 = 256 * 1024;
 /// Bytes read at a cue position; a larger block is read again at its full size.
@@ -49,6 +51,12 @@ const ID_CUE_CLUSTER_POSITION: u64 = 0xF1;
 const ID_CUE_RELATIVE_POSITION: u64 = 0xF0;
 const ID_CUE_DURATION: u64 = 0xB2;
 const ID_CLUSTER: u64 = 0x1F43_B675;
+const ID_ATTACHMENTS: u64 = 0x1941_A469;
+const ID_CHAPTERS: u64 = 0x1043_A770;
+const ID_TAGS: u64 = 0x1254_C367;
+const ID_CRC32: u64 = 0xBF;
+const ID_VOID: u8 = 0xEC;
+const ID_VOID_ELEMENT: u64 = ID_VOID as u64;
 const ID_BLOCK_GROUP: u64 = 0xA0;
 const ID_BLOCK: u64 = 0xA1;
 const ID_BLOCK_DURATION: u64 = 0x9B;
@@ -124,6 +132,49 @@ fn children(buf: &[u8], start: usize, end: usize) -> impl Iterator<Item = (u64, 
         pos = h.data + size;
         Some((h.id, data))
     })
+}
+
+/// Attachments up to this size are cheap enough to read past.
+const SMALL_ATTACHMENTS: u64 = 1024 * 1024;
+
+/// Turns large attachments (embedded fonts, mostly) into filler, so that `ffprobe` jumps over
+/// them instead of reading them whole. Nothing moves: only the element's header changes.
+///
+/// `bytes` lie at `at` in the file. `next` is where the next element starts: at first the start
+/// of the file, later wherever a read jumped to, and `None` once the pictures begin.
+pub(crate) fn hide_large_attachments(bytes: Bytes, at: u64, next: &mut Option<u64>) -> Bytes {
+    let mut hidden: Option<Vec<u8>> = None;
+    while let Some(pos) = next
+        .and_then(|next| next.checked_sub(at))
+        .and_then(|pos| usize::try_from(pos).ok())
+        .filter(|pos| *pos < bytes.len())
+    {
+        // A header cut in two by the end of `bytes` ends the search as well.
+        *next = header(&bytes, pos).and_then(|h| {
+            let data = at + h.data as u64;
+            match h.id {
+                ID_SEGMENT => return Some(data),
+                ID_ATTACHMENTS => {
+                    let size = h.size.filter(|size| *size > SMALL_ATTACHMENTS);
+                    if let Some(size) = size {
+                        // One byte of ID, then as long a size as the old header has room for.
+                        let room = h.data - pos - 1;
+                        let digits = room.min(8);
+                        let filler = size + (room - digits) as u64;
+                        let marked = (1_u64 << (7 * digits)) | filler;
+                        let header = &mut hidden.get_or_insert_with(|| bytes.to_vec())[pos..];
+                        header[0] = ID_VOID;
+                        header[1..=digits].copy_from_slice(&marked.to_be_bytes()[8 - digits..]);
+                    }
+                }
+                ID_EBML | ID_SEEK_HEAD | ID_INFO | ID_TRACKS | ID_CUES | ID_CHAPTERS | ID_TAGS
+                | ID_CRC32 | ID_VOID_ELEMENT => {}
+                _ => return None,
+            }
+            data.checked_add(h.size?)
+        });
+    }
+    hidden.map_or(bytes, Bytes::from)
 }
 
 fn uint(data: &[u8]) -> u64 {
@@ -650,6 +701,78 @@ mod tests {
             el(ID_CODEC_PRIVATE, private.as_bytes()),
         ]
         .concat()
+    }
+
+    /// Element IDs and data offsets of the segment's children, up to the first cluster.
+    fn top_level(file: &[u8]) -> Vec<(u64, usize)> {
+        let mut pos = header(file, 0)
+            .map(|h| h.data + usize::try_from(h.size.unwrap()).unwrap())
+            .unwrap();
+        pos = header(file, pos).unwrap().data;
+        let mut found = Vec::new();
+        loop {
+            let h = header(file, pos).unwrap();
+            pos = h.data + usize::try_from(h.size.unwrap()).unwrap();
+            found.push((h.id, pos));
+            if h.id == ID_CLUSTER {
+                return found;
+            }
+        }
+    }
+
+    #[test]
+    fn large_attachments_become_filler_of_the_same_length() {
+        let large = vec![7_u8; 3 * 1024 * 1024];
+        let long_size = el(ID_ATTACHMENTS, &large);
+        // The same with the four-byte size mkvmerge writes.
+        let mut short_size = ID_ATTACHMENTS.to_be_bytes()[4..].to_vec();
+        short_size.extend((0x1000_0000 | u32::try_from(large.len()).unwrap()).to_be_bytes());
+        short_size.extend(&large);
+        let small = el(ID_ATTACHMENTS, &[7; 1000]);
+        for (attachments, expected) in [
+            (long_size, ID_VOID_ELEMENT),
+            (short_size, ID_VOID_ELEMENT),
+            (small, ID_ATTACHMENTS),
+        ] {
+            let segment = [
+                el(ID_TRACKS, &vec![1; 150_000]),
+                attachments,
+                el(ID_CLUSTER, &[2; 5000]),
+            ]
+            .concat();
+            let file = [el(ID_EBML, &[]), el(ID_SEGMENT, &segment)].concat();
+
+            // Read in ranges, as a probe does; one of them out of order. The attachments start
+            // in the second.
+            let mut next = Some(0);
+            let mut got = file.clone();
+            for at in [0, 2_000_000, 100_000, 200_000, file.len() - 5012] {
+                if at >= file.len() {
+                    continue;
+                }
+                let end = (at + 100_000).min(file.len());
+                let bytes = Bytes::copy_from_slice(&file[at..end]);
+                let bytes = hide_large_attachments(bytes, at as u64, &mut next);
+                got.splice(at..end, bytes);
+                assert_eq!(got.len(), file.len());
+            }
+            assert_eq!(next, None, "the search ends at the first cluster");
+            let (before, after) = (top_level(&file), top_level(&got));
+            assert_eq!(after[1].0, expected);
+            assert_eq!(after[1].1, before[1].1, "what follows stays where it was");
+            assert_eq!((after[0], after[2]), (before[0], before[2]));
+        }
+
+        // Added to a finished file they are at its end, behind the index.
+        let index = el(ID_CUES, &[3; 1000]);
+        let tail = [index.clone(), el(ID_ATTACHMENTS, &large)].concat();
+        let got = hide_large_attachments(Bytes::from(tail), 9_000_000, &mut Some(9_000_000));
+        assert_eq!(header(&got, index.len()).unwrap().id, ID_VOID_ELEMENT);
+
+        let mut next = Some(0);
+        let other = Bytes::from_static(b"\0\0\0\x18ftypmp42 not matroska at all");
+        assert_eq!(hide_large_attachments(other.clone(), 0, &mut next), other);
+        assert_eq!(next, None);
     }
 
     #[test]

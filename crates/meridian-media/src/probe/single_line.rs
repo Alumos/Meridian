@@ -22,6 +22,7 @@ use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
 use super::{RECONNECT_DELAYS, log_lost_connection};
+use crate::mkv_text::hide_large_attachments;
 
 /// Ranges start small, since most files are understood from their first bytes, and grow.
 const FIRST_PIECE: u64 = 256 * 1024;
@@ -48,6 +49,8 @@ struct Fetched {
     next_len: u64,
     /// Connections opened again so far, over the whole probe.
     reconnects: usize,
+    /// See [`hide_large_attachments`].
+    next_element: Option<u64>,
 }
 
 /// A remote file served on loopback for as long as this lives.
@@ -172,6 +175,19 @@ async fn piece(remote: &Arc<Remote>, at: u64) -> io::Result<(Bytes, u64)> {
 }
 
 impl Fetched {
+    /// Where the probe read, as (start, length), with ranges that follow on joined.
+    fn runs(&self) -> Vec<(u64, u64)> {
+        let mut runs: Vec<(u64, u64)> = Vec::new();
+        for (start, bytes) in &self.pieces {
+            let len = bytes.len() as u64;
+            match runs.last_mut() {
+                Some(last) if last.0 + last.1 == *start => last.1 += len,
+                _ => runs.push((*start, len)),
+            }
+        }
+        runs
+    }
+
     async fn piece(&mut self, remote: &Remote, at: u64) -> Result<(Bytes, u64), String> {
         if let Some(total) = self.total {
             if at >= total {
@@ -196,6 +212,7 @@ impl Fetched {
             return Err(reason);
         }
         if self.bytes >= MAX_BYTES {
+            tracing::warn!(reads = ?self.runs(), "a probe read too much without an answer");
             return Err("探测读取的数据超过上限".to_owned());
         }
         let last = self
@@ -220,6 +237,8 @@ impl Fetched {
         };
         self.total = Some(total);
         self.bytes += bytes.len();
+        self.next_element.get_or_insert(at);
+        let bytes = hide_large_attachments(bytes, at, &mut self.next_element);
         self.next_len = (self.next_len * 2).min(LARGEST_PIECE);
         self.pieces.push((at, bytes.clone()));
         Ok((bytes, total))

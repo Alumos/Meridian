@@ -97,6 +97,9 @@ pub struct DiscoverChartItem {
     pub rating_bangumi: Option<f32>,
     #[serde(default)]
     pub external_url: Option<String>,
+    /// Still being looked up on `TMDb`; asking again soon may bring the details.
+    #[serde(default)]
+    pub matching: bool,
 }
 
 /// Dimensions of a filtered `TMDb` discover query; values are validated by the caller.
@@ -875,38 +878,15 @@ impl TmdbClient {
         )))
     }
 
+    /// Requests hold the window while they wait, so they go out in the order they came.
     async fn wait_window_slot(&self) {
-        loop {
-            let sleep_dur = {
-                let mut guard = self.window_timestamps.lock().await;
-                let now = Instant::now();
-                while let Some(&front) = guard.front() {
-                    if now.duration_since(front) >= WINDOW_DURATION {
-                        guard.pop_front();
-                    } else {
-                        break;
-                    }
-                }
-                if guard.len() < WINDOW_MAX_REQUESTS {
-                    guard.push_back(now);
-                    None
-                } else if let Some(&oldest) = guard.front() {
-                    Some(
-                        WINDOW_DURATION
-                            .saturating_sub(now.duration_since(oldest))
-                            .max(Duration::from_millis(25)),
-                    )
-                } else {
-                    None
-                }
-            };
-
-            if let Some(dur) = sleep_dur {
-                tokio::time::sleep(dur).await;
-            } else {
-                return;
+        let mut window = self.window_timestamps.lock().await;
+        while window.len() >= WINDOW_MAX_REQUESTS {
+            if let Some(oldest) = window.pop_front() {
+                tokio::time::sleep_until((oldest + WINDOW_DURATION).into()).await;
             }
         }
+        window.push_back(Instant::now());
     }
 
     fn extract_seasons(&self, val: &Value) -> Vec<ScrapedSeason> {
@@ -1106,6 +1086,7 @@ impl TmdbClient {
             bangumi_id: None,
             rating_bangumi: None,
             external_url: None,
+            matching: false,
         })
     }
 

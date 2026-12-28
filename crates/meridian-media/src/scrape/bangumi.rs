@@ -297,7 +297,7 @@ fn request_err(err: impl std::fmt::Display) -> MediaError {
 }
 
 /// Lowercase without whitespace and common punctuation, for title equality.
-fn norm(s: &str) -> String {
+pub(super) fn norm(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)

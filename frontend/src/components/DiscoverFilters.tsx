@@ -58,6 +58,12 @@ const TV_GENRES: [number, string][] = [
   [37, '西部'],
 ]
 
+const GENRE_NAMES = new Map([...MOVIE_GENRES, ...TV_GENRES, [10767, '脱口秀']] as [number, string][])
+
+export function genreName(id: number) {
+  return GENRE_NAMES.get(id)
+}
+
 const REGIONS: [string, string][] = [
   ['CN', '中国大陆'],
   ['HK', '中国香港'],

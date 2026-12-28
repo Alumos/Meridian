@@ -15,7 +15,29 @@ const STATUS_STYLE: Record<CalendarEpisodeStatus, { label: string; color: string
 const pad = (n: number) => String(n).padStart(2, '0')
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 
-/** Month grid (Monday first) of tracked series episodes by air date. */
+type Airing = CalendarEntry & { last_episode: number }
+
+/** Episodes of a series that air on the same day and share a status, as one entry. */
+function airings(entries: CalendarEntry[]) {
+  const merged: Airing[] = []
+  for (const e of [...entries].sort((a, b) => a.episode_number - b.episode_number)) {
+    const same = merged.find(
+      (m) =>
+        m.subscription_id === e.subscription_id &&
+        m.season_number === e.season_number &&
+        m.status === e.status &&
+        m.last_episode + 1 === e.episode_number,
+    )
+    if (same) same.last_episode = e.episode_number
+    else merged.push({ ...e, last_episode: e.episode_number })
+  }
+  return merged
+}
+
+const episodesOf = (a: Airing) =>
+  a.last_episode === a.episode_number ? `${a.episode_number}` : `${a.episode_number}–${a.last_episode}`
+
+/** Tracked series by air date: a month grid (Monday first), or a list of days on a phone. */
 export function SubscriptionCalendar() {
   const [cursor, setCursor] = useState(() => {
     const now = new Date()
@@ -33,13 +55,13 @@ export function SubscriptionCalendar() {
   })
 
   const byDate = useMemo(() => {
-    const map = new Map<string, CalendarEntry[]>()
+    const days = new Map<string, CalendarEntry[]>()
     for (const e of query.data?.entries ?? []) {
-      const list = map.get(e.date)
+      const list = days.get(e.date)
       if (list) list.push(e)
-      else map.set(e.date, [e])
+      else days.set(e.date, [e])
     }
-    return map
+    return new Map([...days].map(([date, entries]) => [date, airings(entries)]))
   }, [query.data])
 
   const cells = useMemo(() => {
@@ -94,46 +116,83 @@ export function SubscriptionCalendar() {
           需要先在「系统与凭据库」配置 TMDb 密钥
         </p>
       ) : (
-        <div className="grid grid-cols-7 gap-1.5">
-          {WEEKDAYS.map((w) => (
-            <div key={w} className="pb-1 text-center text-[11px] font-medium" style={{ color: 'var(--mrd-text-tertiary)' }}>
-              {w}
-            </div>
-          ))}
-          {cells.map((day, i) => {
-            if (!day) return <div key={`pad-${i}`} />
-            const key = ymd(day)
-            const entries = byDate.get(key) ?? []
-            const isToday = key === today
-            return (
-              <div
-                key={key}
-                className="flex min-h-[92px] flex-col gap-1 rounded-xl p-1.5"
-                style={{
-                  backgroundColor: 'var(--mrd-bg-subtle)',
-                  boxShadow: isToday ? 'inset 0 0 0 1.5px var(--mrd-accent)' : undefined,
-                }}
-              >
-                <span
-                  className="text-[11px] font-semibold tabular-nums"
-                  style={{ color: isToday ? 'var(--mrd-accent)' : 'var(--mrd-text-secondary)' }}
-                >
-                  {day.getDate()}
-                </span>
-                {entries.map((e) => (
-                  <span
-                    key={`${e.subscription_id}-${e.season_number}-${e.episode_number}`}
-                    title={`${e.title} 第 ${e.season_number} 季第 ${e.episode_number} 集${e.episode_name ? ` · ${e.episode_name}` : ''} · ${STATUS_STYLE[e.status].label}`}
-                    className="truncate rounded-md px-1.5 py-0.5 text-[10.5px] font-medium leading-snug"
-                    style={{ color: STATUS_STYLE[e.status].color, backgroundColor: STATUS_STYLE[e.status].bg }}
+        <>
+          <ol className="space-y-4 sm:hidden">
+            {[...byDate].sort(([a], [b]) => a.localeCompare(b)).map(([date, entries]) => {
+              const day = new Date(`${date}T00:00:00`)
+              return (
+                <li key={date} className="flex gap-4">
+                  <div
+                    className="w-9 shrink-0 text-center"
+                    style={{ color: date === today ? 'var(--mrd-accent)' : 'var(--mrd-text-secondary)' }}
                   >
-                    {e.title} S{pad(e.season_number)}E{pad(e.episode_number)}
-                  </span>
-                ))}
+                    <p className="text-lg font-bold leading-tight tabular-nums">{day.getDate()}</p>
+                    <p className="text-[11px]">周{WEEKDAYS[(day.getDay() + 6) % 7]}</p>
+                  </div>
+                  <ul className="min-w-0 flex-1 space-y-1.5">
+                    {entries.map((e) => (
+                      <li
+                        key={`${e.subscription_id}-${e.season_number}-${e.episode_number}`}
+                        className="flex items-baseline gap-2 rounded-xl px-3 py-2 text-xs"
+                        style={{ color: STATUS_STYLE[e.status].color, backgroundColor: STATUS_STYLE[e.status].bg }}
+                      >
+                        <span className="min-w-0 flex-1 truncate font-semibold">{e.title}</span>
+                        <span className="shrink-0 tabular-nums">
+                          第 {e.season_number} 季 {episodesOf(e)} 集
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              )
+            })}
+            {query.data && byDate.size === 0 ? (
+              <li className="py-8 text-center text-xs" style={{ color: 'var(--mrd-text-secondary)' }}>
+                这个月没有更新
+              </li>
+            ) : null}
+          </ol>
+          <div className="hidden grid-cols-7 gap-1.5 sm:grid">
+            {WEEKDAYS.map((w) => (
+              <div key={w} className="pb-1 text-center text-[11px] font-medium" style={{ color: 'var(--mrd-text-tertiary)' }}>
+                {w}
               </div>
-            )
-          })}
-        </div>
+            ))}
+            {cells.map((day, i) => {
+              if (!day) return <div key={`pad-${i}`} />
+              const key = ymd(day)
+              const entries = byDate.get(key) ?? []
+              const isToday = key === today
+              return (
+                <div
+                  key={key}
+                  className="flex min-h-[92px] flex-col gap-1 rounded-xl p-1.5"
+                  style={{
+                    backgroundColor: 'var(--mrd-bg-subtle)',
+                    boxShadow: isToday ? 'inset 0 0 0 1.5px var(--mrd-accent)' : undefined,
+                  }}
+                >
+                  <span
+                    className="text-[11px] font-semibold tabular-nums"
+                    style={{ color: isToday ? 'var(--mrd-accent)' : 'var(--mrd-text-secondary)' }}
+                  >
+                    {day.getDate()}
+                  </span>
+                  {entries.map((e) => (
+                    <span
+                      key={`${e.subscription_id}-${e.season_number}-${e.episode_number}`}
+                      title={`${e.title} 第 ${e.season_number} 季 ${episodesOf(e)} 集，${STATUS_STYLE[e.status].label}`}
+                      className="truncate rounded-md px-1.5 py-0.5 text-[10.5px] font-medium leading-snug"
+                      style={{ color: STATUS_STYLE[e.status].color, backgroundColor: STATUS_STYLE[e.status].bg }}
+                    >
+                      {e.title} {episodesOf(e)}
+                    </span>
+                  ))}
+                </div>
+              )
+            })}
+          </div>
+        </>
       )}
     </div>
   )

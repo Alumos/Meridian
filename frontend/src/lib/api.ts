@@ -2886,6 +2886,8 @@ export interface DiscoverChartItem {
   bangumi_id: number | null
   rating_bangumi: number | null
   external_url?: string | null
+  /** Still being looked up on TMDb; the next request may bring its details. */
+  matching: boolean
   in_library: boolean
   media_item_id: string | null
   subscribed: boolean
@@ -2908,6 +2910,8 @@ interface BrowseCategory {
   id: string
   name: string
   description?: string
+  /** Which site the chart is from, when the plugin covers several. */
+  group?: string
 }
 
 export interface BrowseSource {
@@ -2941,6 +2945,8 @@ export interface SubscriptionRecord {
   created_at: string
   updated_at: string
 }
+
+export type SubscriptionView = SubscriptionRecord & { poster_url: string | null }
 
 export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'fulfilled'
 
@@ -3007,7 +3013,7 @@ interface PagedList<T> {
 }
 
 export function fetchSubscriptions(page: number, pageSize: number) {
-  return request<PagedList<SubscriptionRecord>>(`/api/v1/subscriptions?page=${page}&page_size=${pageSize}`)
+  return request<PagedList<SubscriptionView>>(`/api/v1/subscriptions?page=${page}&page_size=${pageSize}`)
 }
 
 export type CalendarEpisodeStatus = 'in_library' | 'missing' | 'upcoming'

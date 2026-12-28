@@ -785,26 +785,39 @@
   <h1>发现与订阅</h1>
   <p class="lead">入口：侧边栏 <span class="ui">发现与订阅</span>。浏览热门片单，对照库内是否已有，一键追踪剧集缺失的集数。有求片权限的家庭成员也能打开这一页，向管理员 <a href="#requests">求片</a>。需要先配置 TMDb。</p>
   <figure class="shot"><a href="assets/shots/discover.jpg" target="_blank" rel="noopener"><img src="assets/shots/discover.jpg" alt="发现与订阅" width="1600" height="1000" loading="lazy" decoding="async"></a></figure>
-  <h2 id="discover-browse">片单与搜索</h2>
-  <p>片单分两行选择：上面一行选来源，下面一行选具体片单。<span class="ui">热门榜单</span> 里有 <span class="ui">本周综合热门</span>、<span class="ui">热门电影</span>、<span class="ui">热门剧集</span>、<span class="ui">高分口碑电影</span>、<span class="ui">热门动画</span>；<span class="ui">Bangumi</span> 里有 <a href="#discover-bangumi">排行</a>，安装 Bangumi 新番日历插件后，还有本周新番和周一到周日；其他榜单插件各占一个来源。也可以搜索任意电影、剧集或动画。每张海报都会标出是否已入库，片单底部可以翻页。</p>
-  <h3 id="discover-filter">条件筛选</h3>
-  <p>选 <span class="ui">条件筛选</span> 后，可以按类型（电影、剧集、动画）、题材、地区、年份组合筛选，再按热度、评分或最新排序。按评分排序时会排除评分人数太少的条目；按最新排序只列已经上映或开播的作品。</p>
+  <h2 id="discover-browse">榜单与搜索</h2>
+  <p>先选来源，下面每个榜单占一行，按名次排好；点 <span class="ui">全部</span> 看完整榜单。<span class="ui">全球热门</span> 里有本周热门、剧集、电影、动画和高分电影；<span class="ui">Bangumi</span> 里有 <a href="#discover-bangumi">排行</a>，安装 Bangumi 新番日历插件后，还有本周新番和周一到周日。</p>
+  <p>点开海报可以看简介、题材和评分，在里面订阅、搜资源或观看。海报上会标出 <span class="ui">已在库</span>、<span class="ui">追踪中</span> 或 <span class="ui">已求片</span>。右上角可以搜索任意电影、剧集或动画。</p>
+  <h3 id="discover-streaming">流媒体平台榜单</h3>
+  <p>在 <a href="#plugins">插件中心</a> 的插件仓库安装 <span class="ui">流媒体榜单</span> 并启用后，会多出爱奇艺、腾讯视频、优酷、芒果 TV 和哔哩哔哩五个来源，不想看的平台可以在插件设置里关掉。</p>
+  <ul>
+    <li><strong>爱奇艺</strong>：热度榜，分电视剧、电影、综艺、动漫和纪录片，各 25 条。</li>
+    <li><strong>腾讯视频</strong>：热搜榜，分电视剧、电影、综艺、动漫和纪录片，各取前 30 条。</li>
+    <li><strong>优酷</strong>：电视剧取独播榜，电影和纪录片取热度榜，综艺取新热榜，各 10 条左右。优酷没有公开动漫榜。</li>
+    <li><strong>芒果 TV</strong>：片库的最热排序，分电视剧、电影、综艺、动漫和纪录片，各取前 30 条。</li>
+    <li><strong>哔哩哔哩</strong>：热播榜。番剧和国创各取前 30 条，电视剧、电影、综艺和纪录片各 7 条。</li>
+    <li>顺序和名次都是平台自己的；名称、海报、简介和评分统一用 TMDb 的。同一部作品的几季都上榜时合并成一条，留下最靠前的名次，所以名次可能有跳号。</li>
+    <li>第一次打开时要逐部对应 TMDb，还没对上的先显示平台上的名称和海报，随后自动换成 TMDb 的。TMDb 没有收录的作品可以打开来源页，不能订阅。</li>
+  </ul>
+  <h3 id="discover-filter">筛选</h3>
+  <p>选 <span class="ui">筛选</span> 后，可以按类型（电影、剧集、动画）、题材、地区、年份组合筛选，再按热度、评分或最新排序。按评分排序时会排除评分人数太少的条目；按最新排序只列已经上映或开播的作品。</p>
   <h3 id="discover-bangumi">Bangumi 排行</h3>
-  <p><span class="ui">Bangumi</span> 里的 <span class="ui">排行</span> 按 Bangumi 全站排名列出动画，可以限定播出年份。海报左上角是排名和 Bangumi 评分。</p>
+  <p><span class="ui">Bangumi</span> 里的 <span class="ui">排行</span> 按 Bangumi 全站排名列出动画，可以限定播出年份。每部作品显示 Bangumi 的排名和评分。</p>
   <ul>
     <li>每个条目会按名称和年份自动对应到 TMDb，对上的可以照常追踪和求片。</li>
-    <li>对不上的显示 <span class="ui">未匹配 TMDb</span>，只能 <span class="ui">在 Bangumi 查看</span>。分季单独立项的续作（如“第三季 Part.2”）常见这种情况。</li>
+    <li>对不上的不能订阅，点开后可以 <span class="ui">打开来源页</span>。分季单独立项的续作（如“第三季 Part.2”）常见这种情况。</li>
     <li>排行结果缓存一天，第一次打开某一页需要几秒钟。</li>
   </ul>
   <p>Meridian 暂不提供豆瓣榜单，因为豆瓣没有开放接口。</p>
   <h2 id="discover-track">追踪订阅</h2>
   <ul>
-    <li>管理员可以直接 <strong>追踪</strong> 一部剧，默认跟踪它的最新一季。订阅后马上开始找资源，卡片上会写明最近一次搜索的结果。</li>
+    <li>管理员点开一部作品，点 <span class="ui">订阅</span> 就会开始追踪；剧集默认跟踪它的最新一季。订阅后马上开始找资源，卡片上会写明最近一次搜索的结果。</li>
     <li>电影入库后自动移出订阅列表。剧集补齐已有的集后显示 <span class="ui">已全部入库</span>，继续等新的集；这一季集齐并且不会再更新时（剧已完结，或已经出了下一季）才移出。手动转存、下载或扫描入库的也一样算。</li>
     <li>订阅列表每页 20 条，标签上的数字是全部订阅数。</li>
+    <li><span class="ui">日历</span> 按播出日期列出订阅的剧集，标出已入库、缺失和未播出；手机上按天排成清单。</li>
   </ul>
   <h2 id="discover-resources">按片搜资源</h2>
-  <p>管理员把鼠标移到海报上，点放大镜图标 <span class="ui">搜资源</span>（触屏设备上直接显示），Meridian 会同时问遍所有打开的搜索插件（<a href="#plugins-torznab">Torznab 搜索</a>、<a href="#plugins-re0">RE0</a>、<a href="#plugins-anime-bt">动漫资源站</a>）。每个插件是一个渠道，先搜到的可以先看，不用等其他渠道。</p>
+  <p>管理员点开海报，再点 <span class="ui">搜资源</span>，Meridian 会同时问遍所有打开的搜索插件（<a href="#plugins-torznab">Torznab 搜索</a>、<a href="#plugins-re0">RE0</a>、<a href="#plugins-anime-bt">动漫资源站</a>）。每个插件是一个渠道，先搜到的可以先看，不用等其他渠道。</p>
   <ul>
     <li><strong>渠道</strong>：左上角选择渠道，下面只列这个渠道的资源，渠道名后面是搜到的条数。</li>
     <li><strong>排序</strong>：右上角可选 <span class="ui">最新发布</span>、<span class="ui">最早发布</span>、<span class="ui">文件名 A–Z</span> 或 <span class="ui">文件名 Z–A</span>。不提供发布时间的渠道，用 <span class="ui">默认顺序</span> 代替按时间排序。</li>
@@ -825,7 +838,7 @@
     <li>磁力交给下载插件，订阅卡片上显示 <span class="ui">下载中</span> 和进度；115 分享转存到待整理目录，显示 <span class="ui">已转存</span>；115 秒传在后台秒传到待整理目录。</li>
     <li>随后自动整理入库，订阅随即更新。</li>
   </ol>
-  <p>新订阅会立即找一次，之后由预置工作流 <span class="ui">订阅追更</span> 每两小时运行一次。想立刻找一次，点订阅卡片上的 <span class="ui">搜索下载</span>。</p>
+  <p>新订阅会立即找一次，之后由预置工作流 <span class="ui">订阅追更</span> 每两小时运行一次。想立刻找一次，点订阅卡片上的 <span class="ui">现在找资源</span>。</p>
   <ul>
     <li>同一集最多尝试两次，下载过的资源不会再下第二遍。</li>
     <li>一集下载完成后的 6 小时内视为正在整理，不会另找版本。</li>
@@ -864,7 +877,7 @@
   <ol>
     <li>管理员在 <a href="#users">用户与权限</a> 里为这个账号打开 <span class="ui">允许求片</span>，默认关闭。</li>
     <li>成员登录后，影院顶栏出现 <span class="ui">求片</span>，点开就是 <a href="#discover">发现与订阅</a> 的片单和搜索。</li>
-    <li>在海报上点 <span class="ui">求片</span>，剧集选择要哪几季，可以写一句附言，然后 <span class="ui">提交求片</span>。每一季单独处理，已经在库里的季不能选。</li>
+    <li>点开海报，点 <span class="ui">求片</span>，剧集选择要哪几季，可以写一句附言，然后 <span class="ui">提交求片</span>。每一季单独处理，已经在库里的季不能选。</li>
     <li><span class="ui">我的求片</span> 显示每条的进度和管理员的回复。处理之前可以修改或撤回，入库后直接点 <span class="ui">去观看</span>。</li>
   </ol>
   <h2 id="requests-handle">处理求片</h2>
@@ -990,7 +1003,7 @@
   </ul>
   <p>装不上的插件会说明原因，例如需要更新版本的 Meridian，或者与内置插件重名。安装包会按仓库索引里的 SHA-256 校验，下载内容被改动过就拒绝安装。</p>
 
-  <p>安装并启用榜单插件后，到 <a href="#discover">发现与订阅</a> 选择对应榜单，例如 Bangumi 新番日历在 <span class="ui">Bangumi</span> 来源里。未配置 TMDb 也能浏览；没有对应 TMDb 条目的作品可打开来源页查看。</p>
+  <p>安装并启用榜单插件后，到 <a href="#discover">发现与订阅</a> 选择对应榜单，例如 Bangumi 新番日历在 <span class="ui">Bangumi</span> 来源里，<a href="#discover-streaming">流媒体榜单</a> 每个平台各占一个来源。未配置 TMDb 也能浏览；没有对应 TMDb 条目的作品可打开来源页查看。</p>
 
   <h2 id="plugins-notify">消息通知</h2>
   <p>把 Meridian 的动静推送到手机。默认是关闭的，填好渠道后打开开关即可。Telegram 由 <a href="#plugins-telegram">Telegram 机器人</a> 负责，推送和交互是同一个机器人。支持的渠道：</p>

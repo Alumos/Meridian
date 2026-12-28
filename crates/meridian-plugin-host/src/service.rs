@@ -112,8 +112,12 @@ pub struct BrowseCategory {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    /// Which site the chart is from, when the plugin covers several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BrowsePageResult {
     pub items: Vec<Value>,
     pub next_cursor: Option<String>,
@@ -1368,12 +1372,17 @@ impl PluginRuntimeService {
         let category_id = category_id.to_owned();
         let cursor = cursor.map(str::to_owned);
         let (page, _) = self
-            .invoke(inst, "browse_fetch_category", move |store, instance| {
-                let pre = instance.instance_pre(&*store);
-                browse::GuestIndices::new(&pre)?
-                    .load(&mut *store, instance)?
-                    .call_fetch_category(&mut *store, &category_id, cursor.as_deref())
-            })
+            .invoke_budget(
+                inst,
+                "browse_fetch_category",
+                InvocationBudget::RESOURCE,
+                move |store, instance| {
+                    let pre = instance.instance_pre(&*store);
+                    browse::GuestIndices::new(&pre)?
+                        .load(&mut *store, instance)?
+                        .call_fetch_category(&mut *store, &category_id, cursor.as_deref())
+                },
+            )
             .await?;
         let items = serde_json::from_str(&page.items_json)
             .map_err(|_| PluginHostError::Runtime("插件榜单条目格式无效".to_owned()))?;

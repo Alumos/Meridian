@@ -1,6 +1,7 @@
 //! Discovery charts (`TMDb` + L2 `Valkey` cache), and tracked subscriptions (`FR-04`).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
@@ -10,16 +11,18 @@ use meridian_db::{
     DiscoverRepo, NewSubscriptionParams, PluginInstanceRecord, RequestRepo, SeriesProgressRecord,
     SubscriptionRecord,
 };
-use meridian_media::scrape::{bangumi::BangumiSubject, find_tmdb_for_bangumi};
+use meridian_media::scrape::{bangumi::BangumiSubject, find_tmdb_by_title, find_tmdb_for_bangumi};
 use meridian_media::{
     BangumiRankedSubject, CandidateMatch, DiscoverChartItem, DiscoverFilter, MediaError,
     ScrapedEpisode, TmdbClient,
 };
-use meridian_plugin_host::service::BrowseCategory;
+use meridian_plugin_host::PluginHostError;
+use meridian_plugin_host::service::{BrowseCategory, BrowsePageResult};
 use meridian_plugin_sdk::PluginCapability;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::{Date, Duration, Month, OffsetDateTime};
+use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
 use crate::auth_middleware::{AdminUser, AuthUser, RequestUser};
@@ -30,11 +33,16 @@ use crate::routes::records::{PageQuery, default_page_size};
 use crate::state::AppState;
 
 const DISCOVER_CACHE_TTL_SECS: u64 = 600;
+/// Charts of other sites change a few times a day.
+const PLUGIN_CHART_CACHE_TTL_SECS: u64 = 3600;
 const SEASON_CACHE_TTL_SECS: u64 = 6 * 3600;
 const CALENDAR_MAX_DAYS: i64 = 62;
 /// A fully mapped Bangumi page barely changes within a day.
 const BANGUMI_RANK_CACHE_TTL_SECS: u64 = 24 * 3600;
+const CHART_MATCH_CACHE_TTL_SECS: u64 = 24 * 3600;
+const CHART_MATCH_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 const BANGUMI_RANK_PAGE_SIZE: u32 = 20;
+const TMDB_PAGE_SIZE: u32 = 20;
 
 /// Query parameters for `GET /api/v1/discover/charts`.
 #[derive(Debug, Deserialize)]
@@ -252,6 +260,15 @@ async fn plugin_categories(state: &AppState, plugin: &PluginInstanceRecord) -> V
         valid_category(&c.id) && !c.name.trim().is_empty() && c.name.chars().count() <= 80
     });
     categories.truncate(40);
+    for text in categories
+        .iter_mut()
+        .flat_map(|c| [&mut c.group, &mut c.description])
+    {
+        *text = text
+            .take()
+            .map(|s| s.trim().chars().take(80).collect())
+            .filter(|s: &String| !s.is_empty());
+    }
     state
         .cache
         .set_json(&key, &categories, DISCOVER_CACHE_TTL_SECS)
@@ -292,32 +309,34 @@ async fn plugin_chart(
             rid,
         ));
     }
-    let data = state
-        .plugin_runtime
-        .browse_fetch_category(&plugin, category, cursor)
+    let unavailable = |detail| {
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "chart-unavailable",
+            "榜单暂不可用",
+            "CHART_UNAVAILABLE",
+            detail,
+            rid,
+        )
+    };
+    let data = plugin_page(state, &plugin, category, cursor)
         .await
         .map_err(|_| {
             tracing::warn!(plugin = %plugin.plugin_id, "unable to fetch plugin chart");
-            ApiError::new(
-                StatusCode::BAD_GATEWAY,
-                "chart-unavailable",
-                "榜单暂不可用",
-                "CHART_UNAVAILABLE",
-                "插件未能返回榜单，请稍后再试",
-                rid,
-            )
+            unavailable("插件未能返回榜单，请稍后再试")
         })?;
     let client = state.media_pipeline.build_tmdb_client().await.ok();
-    let raw_items = stream::iter(
-        data.items
-            .into_iter()
-            .take(100)
-            .filter_map(plugin_chart_item),
-    )
-    .map(|item| resolve_chart_tmdb(state, client.as_ref(), item))
-    .buffered(4)
-    .collect()
-    .await;
+    let items = data
+        .items
+        .into_iter()
+        .take(100)
+        .filter_map(plugin_chart_item)
+        .collect();
+    let raw_items = match client.as_ref() {
+        Some(client) => merge_seasons(with_tmdb_details(state, client, items).await),
+        None => items,
+    };
+    let more = !raw_items.is_empty();
     let items = enrich_discover_items(state, user, raw_items, rid).await?;
     Ok(ApiSuccess::ok(
         DiscoverChartsResponse {
@@ -328,10 +347,56 @@ async fn plugin_chart(
             message: None,
             next_cursor: data
                 .next_cursor
-                .filter(|c| !c.is_empty() && c.len() <= 512 && Some(c.as_str()) != cursor),
+                .filter(|c| more && !c.is_empty() && c.len() <= 512 && Some(c.as_str()) != cursor),
         },
         rid,
     ))
+}
+
+/// What the plugin returns for one page of a chart, kept for a while to spare the site behind it.
+async fn plugin_page(
+    state: &AppState,
+    plugin: &PluginInstanceRecord,
+    category: &str,
+    cursor: Option<&str>,
+) -> Result<BrowsePageResult, PluginHostError> {
+    let key = format!(
+        "mrd:browse:{}:{}:{}:page:{category}:{}",
+        plugin.id,
+        plugin.package_version,
+        plugin.updated_at.unix_timestamp_nanos(),
+        cursor.unwrap_or_default()
+    );
+    if let Some(cached) = state.cache.get_json(&key).await {
+        return Ok(cached);
+    }
+    let page = state
+        .plugin_runtime
+        .browse_fetch_category(plugin, category, cursor)
+        .await?;
+    state
+        .cache
+        .set_json(&key, &page, PLUGIN_CHART_CACHE_TTL_SECS)
+        .await;
+    Ok(page)
+}
+
+/// Sites rank every season of a series; on `TMDb` they are one work, which keeps the best place.
+/// The others keep theirs, so that a place is the one the site itself shows.
+fn merge_seasons(mut items: Vec<DiscoverChartItem>) -> Vec<DiscoverChartItem> {
+    let mut seen = HashSet::new();
+    items.retain(|i| {
+        i.tmdb_id == 0 || i.bangumi_id.is_some() || seen.insert((i.media_kind.clone(), i.tmdb_id))
+    });
+    items
+}
+
+/// Numbers the titles of a `TMDb` list, which come in order but without their position.
+fn ranked(mut items: Vec<DiscoverChartItem>, page: u32) -> Vec<DiscoverChartItem> {
+    for (item, rank) in items.iter_mut().zip((page - 1) * TMDB_PAGE_SIZE + 1..) {
+        item.rank = Some(rank);
+    }
+    items
 }
 
 fn plugin_chart_item(value: Value) -> Option<DiscoverChartItem> {
@@ -381,6 +446,7 @@ fn plugin_chart_item(value: Value) -> Option<DiscoverChartItem> {
         bangumi_id: item.bangumi_id,
         rating_bangumi: item.vote_average.filter(|v| (0.0..=10.0).contains(v)),
         external_url: item.external_url.and_then(web_url),
+        matching: false,
         poster_path: None,
         backdrop_url: None,
         genre_ids: Vec::new(),
@@ -388,21 +454,72 @@ fn plugin_chart_item(value: Value) -> Option<DiscoverChartItem> {
     })
 }
 
-async fn resolve_chart_tmdb(
+/// Details for a whole chart. The first visit takes dozens of rate limited lookups, so what is not
+/// there in time is shown as the plugin gave it, and its lookup goes on for the next request.
+async fn with_tmdb_details(
     state: &AppState,
-    client: Option<&TmdbClient>,
+    client: &TmdbClient,
+    items: Vec<DiscoverChartItem>,
+) -> Vec<DiscoverChartItem> {
+    let deadline = Instant::now() + CHART_MATCH_WAIT;
+    let lookups: Vec<_> = items
+        .into_iter()
+        .map(|item| {
+            let lookup = tokio::spawn(resolve_chart_tmdb(
+                state.clone(),
+                client.clone(),
+                item.clone(),
+            ));
+            (item, lookup)
+        })
+        .collect();
+    let mut resolved = Vec::with_capacity(lookups.len());
+    for (mut item, lookup) in lookups {
+        match timeout_at(deadline, lookup).await {
+            Ok(Ok(found)) => item = found,
+            Ok(Err(_)) => {}
+            Err(_) => item.matching = true,
+        }
+        resolved.push(item);
+    }
+    resolved
+}
+
+type Lookups = HashMap<String, Arc<tokio::sync::Mutex<()>>>;
+
+/// Lookups going on, by cache key. A page asks again every few seconds until its chart is
+/// complete, and those requests wait here instead of spending the rate limit on the same titles.
+static LOOKUPS: LazyLock<Mutex<Lookups>> = LazyLock::new(Mutex::default);
+
+fn lookup_lock(key: &str) -> Arc<tokio::sync::Mutex<()>> {
+    let mut lookups = LOOKUPS.lock().unwrap_or_else(PoisonError::into_inner);
+    lookups.retain(|_, lock| Arc::strong_count(lock) > 1);
+    Arc::clone(lookups.entry(key.to_owned()).or_default())
+}
+
+/// Looks a plugin's title up on `TMDb`, whose details then replace the plugin's own.
+async fn resolve_chart_tmdb(
+    state: AppState,
+    client: TmdbClient,
     mut item: DiscoverChartItem,
 ) -> DiscoverChartItem {
-    if let (0, Some(id), Some(client)) = (item.tmdb_id, item.bangumi_id, client) {
-        let key = format!(
-            "mrd:browse:tmdb:{}:{id}:{}:{:?}",
-            client.cache_scope(),
-            item.media_kind,
-            item.release_year
-        );
-        let hit: Option<CandidateMatch> = if let Some(value) = state.cache.get_json(&key).await {
-            value
-        } else {
+    if item.tmdb_id != 0 {
+        return item;
+    }
+    let key = format!(
+        "mrd:browse:tmdb:{}:{:?}:{}:{:?}:{}",
+        client.cache_scope(),
+        item.bangumi_id,
+        item.media_kind,
+        item.release_year,
+        item.title,
+    );
+    let lock = lookup_lock(&key);
+    let _alone = lock.lock().await;
+    let hit: Option<CandidateMatch> = if let Some(value) = state.cache.get_json(&key).await {
+        value
+    } else {
+        let found = if let Some(id) = item.bangumi_id {
             let subject = BangumiSubject {
                 id,
                 subject_type: 2,
@@ -415,25 +532,45 @@ async fn resolve_chart_tmdb(
                     String::new()
                 },
             };
-            match find_tmdb_for_bangumi(client, &subject).await {
-                Ok(hit) => {
-                    state
-                        .cache
-                        .set_json(&key, &hit, SEASON_CACHE_TTL_SECS)
-                        .await;
-                    hit
-                }
-                Err(_) => None,
-            }
+            find_tmdb_for_bangumi(&client, &subject).await
+        } else {
+            find_tmdb_by_title(&client, &item.media_kind, &item.title, item.release_year).await
         };
-        if let Some(hit) = hit {
-            item.tmdb_id = hit.media_external_id.parse().unwrap_or(0);
-            item.poster_path = hit.poster_path;
-            item.rating_tmdb = hit.vote_average;
-            item.genre_ids = hit.genre_ids;
-        }
+        let Ok(hit) = found else { return item };
+        // A chart takes many lookups, which are rate limited; a miss may be added any time.
+        let ttl = if hit.is_some() {
+            CHART_MATCH_CACHE_TTL_SECS
+        } else {
+            SEASON_CACHE_TTL_SECS
+        };
+        state.cache.set_json(&key, &hit, ttl).await;
+        hit
+    };
+    if let Some(hit) = hit {
+        use_tmdb_details(&client, &mut item, hit);
     }
     item
+}
+
+/// Bangumi lists seasons under their own names and years, so those stay.
+fn use_tmdb_details(client: &TmdbClient, item: &mut DiscoverChartItem, hit: CandidateMatch) {
+    item.tmdb_id = hit.media_external_id.parse().unwrap_or(0);
+    if item.bangumi_id.is_none() {
+        item.title = hit.title;
+        item.original_title = hit.original_title;
+        item.media_kind = hit.media_kind;
+        item.release_year = hit.release_year;
+        item.rating_bangumi = None;
+    }
+    if let Some(path) = &hit.poster_path {
+        item.poster_url = Some(client.image_url(path, "w500"));
+    }
+    if hit.overview.is_some() || item.bangumi_id.is_none() {
+        item.overview = hit.overview;
+    }
+    item.poster_path = hit.poster_path;
+    item.rating_tmdb = hit.vote_average;
+    item.genre_ids = hit.genre_ids;
 }
 
 async fn fixed_chart_items(
@@ -446,7 +583,7 @@ async fn fixed_chart_items(
     if let Some(cached) = state.cache.get_json(&cache_key).await {
         return Ok(cached);
     }
-    let fetched = client.fetch_discover_chart(chart, page).await?;
+    let fetched = ranked(client.fetch_discover_chart(chart, page).await?, page);
     state
         .cache
         .set_json(&cache_key, &fetched, DISCOVER_CACHE_TTL_SECS)
@@ -626,6 +763,7 @@ fn bangumi_chart_item(
         bangumi_id: Some(s.id),
         rating_bangumi: (ranked.rating.score > 0.0).then_some(ranked.rating.score),
         external_url: None,
+        matching: false,
     }
 }
 
@@ -876,19 +1014,36 @@ pub enum MaybePaged<T> {
     All(Vec<T>),
 }
 
+#[derive(Debug, Serialize)]
+pub struct SubscriptionView {
+    #[serde(flatten)]
+    pub record: SubscriptionRecord,
+    pub poster_url: Option<String>,
+}
+
 /// `GET /api/v1/subscriptions` lists tracked series and movie subscriptions.
 pub async fn list_subscriptions(
     State(state): State<AppState>,
     RequestId(request_id): RequestId,
     _admin: AdminUser,
     Query(q): Query<OptionalPageQuery>,
-) -> Result<ApiSuccess<MaybePaged<SubscriptionRecord>>, ApiError> {
+) -> Result<ApiSuccess<MaybePaged<SubscriptionView>>, ApiError> {
+    let tmdb = state.media_pipeline.build_tmdb_client().await.ok();
+    let view = |record: SubscriptionRecord| SubscriptionView {
+        poster_url: record
+            .poster_path
+            .as_deref()
+            .zip(tmdb.as_ref())
+            .map(|(path, client)| client.image_url(path, "w342")),
+        record,
+    };
     let pool = state.db.pool();
     let db_err = |err| ApiError::from_db(&err, &request_id);
     let Some((page, page_size, offset)) = q.resolve() else {
         let items = DiscoverRepo::list_subscriptions(pool, None, None, 0, 100)
             .await
             .map_err(db_err)?;
+        let items = items.into_iter().map(view).collect();
         return Ok(ApiSuccess::ok(MaybePaged::All(items), request_id));
     };
     let (items, total) = tokio::try_join!(
@@ -898,7 +1053,7 @@ pub async fn list_subscriptions(
     .map_err(db_err)?;
     Ok(ApiSuccess::ok(
         MaybePaged::Page(ListPage {
-            items,
+            items: items.into_iter().map(view).collect(),
             total,
             page,
             page_size,
@@ -1458,5 +1613,23 @@ mod plugin_chart_tests {
         assert!(item.external_url.is_none());
         assert!(item.poster_url.is_some());
         assert!(!valid_category("../bad"));
+    }
+
+    #[test]
+    fn seasons_of_one_series_share_its_best_place() {
+        let entry = |title: &str, tmdb_id: u64, rank: u32| {
+            plugin_chart_item(
+                json!({"title":title, "media_kind":"tv", "tmdb_id":tmdb_id, "rank":rank}),
+            )
+            .unwrap()
+        };
+        let merged = merge_seasons(vec![
+            entry("田野来信", 7, 1),
+            entry("田野来信 第1季", 7, 2),
+            entry("未收录甲", 0, 3),
+            entry("未收录乙", 0, 4),
+        ]);
+        let places: Vec<_> = merged.iter().map(|i| (i.tmdb_id, i.rank)).collect();
+        assert_eq!(places, [(7, Some(1)), (0, Some(3)), (0, Some(4))]);
     }
 }

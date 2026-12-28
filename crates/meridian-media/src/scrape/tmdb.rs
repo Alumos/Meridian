@@ -97,6 +97,9 @@ pub struct DiscoverChartItem {
     pub rating_bangumi: Option<f32>,
     #[serde(default)]
     pub external_url: Option<String>,
+    /// Still being looked up on `TMDb`; asking again soon may bring the details.
+    #[serde(default)]
+    pub matching: bool,
 }
 
 /// Dimensions of a filtered `TMDb` discover query; values are validated by the caller.
@@ -105,6 +108,12 @@ pub struct DiscoverFilter {
     /// `movie`, `tv` or `anime` (TV restricted to animation).
     pub kind: &'static str,
     pub genre: Option<u32>,
+    /// Genres left out, such as variety shows on a chart of dramas.
+    pub without_genres: Vec<u32>,
+    /// `TMDb` networks, any of which may have aired it (series only).
+    pub networks: Vec<u32>,
+    /// Only series with an episode since that day.
+    pub aired_since: Option<time::Date>,
     /// ISO 3166-1 country of origin.
     pub region: Option<String>,
     pub year: Option<u16>,
@@ -628,6 +637,15 @@ impl TmdbClient {
         if !genres.is_empty() {
             params.push(p("with_genres", genres.join(",")));
         }
+        if !filter.without_genres.is_empty() {
+            params.push(p("without_genres", join(&filter.without_genres, ",")));
+        }
+        if !movie && !filter.networks.is_empty() {
+            params.push(p("with_networks", join(&filter.networks, "|")));
+        }
+        if let Some(day) = filter.aired_since.filter(|_| !movie) {
+            params.push(p("air_date.gte", day.to_string()));
+        }
         if let Some(region) = &filter.region {
             params.push(p("with_origin_country", region.clone()));
         }
@@ -1106,6 +1124,7 @@ impl TmdbClient {
             bangumi_id: None,
             rating_bangumi: None,
             external_url: None,
+            matching: false,
         })
     }
 
@@ -1160,6 +1179,11 @@ fn parse_search_results(val: &Value, default_kind: &str) -> Vec<CandidateMatch> 
                 .collect()
         })
         .unwrap_or_default()
+}
+
+fn join(ids: &[u32], separator: &str) -> String {
+    let ids: Vec<String> = ids.iter().map(u32::to_string).collect();
+    ids.join(separator)
 }
 
 fn parse_single_search_item(item: &Value, default_kind: &str) -> Option<CandidateMatch> {

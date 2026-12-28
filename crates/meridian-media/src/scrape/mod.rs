@@ -2,6 +2,7 @@
 
 pub mod ai_translate;
 pub mod bangumi;
+pub mod chart_match;
 pub mod imagestore;
 pub mod mdblist;
 pub mod nfo;
@@ -16,6 +17,7 @@ pub use ai_translate::{
     translate_work_if_needed,
 };
 pub use bangumi::{BangumiClient, BangumiRankedSubject, BangumiSubject, find_tmdb_for_bangumi};
+pub use chart_match::find_tmdb_by_title;
 pub use imagestore::{ImageStore, ImageVariant, PrewarmReport};
 pub use mdblist::{MDBLIST_BATCH, MdblistClient, MdblistError};
 pub use nfo::{parse_nfo_ids, render_episode_nfo, render_movie_nfo, render_tvshow_nfo};

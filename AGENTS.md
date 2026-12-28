@@ -98,7 +98,9 @@
 - 搜索一律经过 `resource_search::search_by_names`：原名和译名各搜一次再合并。只搜原名会漏掉中文站的大部分资源。
 - 搜索插件在 `extra-json` 的 `published` 里给出发布时间（RFC 3339 或 RFC 2822），主程序统一成 UTC 的 `published_at`，资源弹窗靠它按时间排序。站点不统计做种人数时不要填 `seeders`：自动下载会跳过做种为 0 的资源。
 - 资源弹窗按渠道分别请求（`/discover/resources/search` 带 `instance_id`），慢的站点不能拖住其他渠道。片名对不上的（`matched = false`）在任何排序下都排在后面。
-- 发现页的榜单按来源分组（`DiscoverPage.tsx` 的 `chartGroups`）：榜单插件的名称以已有来源的名称开头（如「Bangumi 新番日历」）就并入那一组，否则自成一组。
+- 发现页的榜单按来源分组（`DiscoverCharts.tsx` 的 `chartGroups`）：插件在分类里写了 `group` 就按平台分组，没写就用插件名称；以「Bangumi」开头的并入 Bangumi 那一组。加平台或榜单只改插件，不在主程序里写死平台名。
+- 榜单插件只给片名、年份和名次，详情统一用 TMDb 的：主程序用 `find_tmdb_by_title` 对应条目（`scrape/chart_match.rs`，片名要一致、年份要接近，拿不准就不对应），或者按插件给的 `{"tmdb": {…}}` 条件用用户自己的密钥查询。密钥不能交给插件。TMDb 每 10 秒最多查 40 次，所以一次请求只等 3 秒，没对完的条目带 `matching`，前端隔 3 秒再取。
+- 平台的 `robots.txt` 禁止抓取的榜单接口不接（腾讯视频、哔哩哔哩、猫眼），改用 TMDb 按播出平台筛选。
 - 花费记在 `point_spends`，带 `channel` 和 `work`，所有自动获取都要先过 `Budget::allows`。秒传包按实际发出的文件计费，所以先裁剪清单再记账；其他资源在 `resolve_link` 里记账。
 - 选资源的顺序：画质差距达到最小升级分差的优先，其次看渠道顺序，最后看每集平均花费。
 - 洗版入库时沿用库里的元数据（`meridian-media/src/stored.rs`），不请求 TMDb；新集、资料不全、锁定了自定义标题的作品仍走完整刮削。播放进度在同一个事务里转到新文件。

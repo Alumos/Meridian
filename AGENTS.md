@@ -85,7 +85,7 @@
 
 - 设置和任务里存的账号编号可能已经失效。取默认目录的账号一律用 `meridian_db::workspace_account`，不要直接用 `cloud_workspace.account_id`：账号没了、又还有别的 115 号时要报错让用户重选，不能悄悄换一个号，目录编号在别的号上不通用；
 - 删除走 `delete_storage_account`：同一 `p115_uid` 还有别的登录端就把 `storage_nodes`、分享、媒体库和默认目录转过去；没有就在设置里留下 `account_uid`，把影片对应的网盘文件存进 `removed_account_files`，同一个号再添加时在同一个事务里接回，不访问 115。以后新增按账号存的数据，要同时加进 `hand_over_tx` 和测试 `a_removed_115_account_leaves_its_folders_to_the_same_user`（空库，`MERIDIAN_ACCOUNT_TEST_DATABASE_URL`）；
-- 没留在 `removed_account_files` 里的旧影片由 `account_relink.rs` 找回（任务 `account.relink`，添加账号、重新扫码，或更新后首次启动时排队）：先用整理记录里的文件编号和提取码，向 115 抽查最多 5 个文件，确认是同一个号才接回；其余按影片路径列出所在文件夹，用 SHA-1 对应，每列一个文件夹停 1 秒。不能改成重新识别或扫描整个网盘，STRM 只含影片编号，不用重写。改动后跑测试 `lost_files_are_found_through_logs_and_folders`（空库，`MERIDIAN_RELINK_TEST_DATABASE_URL`）；
+- 没留在 `removed_account_files` 里的旧影片由 `account_relink.rs` 找回（任务 `account.relink`，添加账号、重新扫码、改了默认目录，或更新后首次启动时排队）：先用整理记录里的文件编号和提取码，向 115 抽查最多 5 个文件，确认是同一个号才接回；其余按影片路径列出所在文件夹，用 SHA-1 对应，每列一个文件夹停 1 秒。不能改成重新识别或扫描整个网盘，STRM 只含影片编号，不用重写。改动后跑测试 `lost_files_are_found_through_logs_and_folders`（空库，`MERIDIAN_RELINK_TEST_DATABASE_URL`）；
 - 账号删除后影片条目还在，但 `storage_node_id` 是空的。再扫描到同一个文件时要接回原条目（`lost_its_drive_file`），不能当成重复：否则影片一直不能播放，重复清理还会把唯一的源文件列为多余。
 
 ## 借号播放（`borrow_play.rs`）

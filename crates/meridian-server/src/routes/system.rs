@@ -892,6 +892,12 @@ async fn persist_cloud_workspace(
             .await
             .map_err(|err| ApiError::from_db(&err, request_id));
     }
+    let before = SystemSettingsRepo::get_typed_or_default::<CloudWorkspaceConfig>(
+        state.db.pool(),
+        CLOUD_WORKSPACE_SETTINGS_KEY,
+    )
+    .await
+    .map_err(|err| ApiError::from_db(&err, request_id))?;
     SystemSettingsRepo::upsert_json(
         state.db.pool(),
         CLOUD_WORKSPACE_SETTINGS_KEY,
@@ -900,6 +906,10 @@ async fn persist_cloud_workspace(
     )
     .await
     .map_err(|err| ApiError::from_db(&err, request_id))?;
+    // Files of a removed account are looked for in the default folders.
+    if (&before.account_id, &before.library_root_cid) != (&cfg.account_id, &cfg.library_root_cid) {
+        crate::account_relink::queue_if_lost(state).await;
+    }
     Ok(())
 }
 

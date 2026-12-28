@@ -131,16 +131,17 @@ pub(crate) async fn workspace_config(state: &AppState) -> Result<CloudWorkspaceC
 
 /// The cloud workspace's 115 account, or else the first enabled 115 account.
 async fn account_of(state: &AppState, cfg: &CloudWorkspaceConfig) -> Result<Uuid, String> {
-    match cfg.account_id {
-        Some(id) => Ok(id),
-        None => StorageAndLibraryRepo::list_storage_accounts(state.db.pool())
-            .await
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .find(|a| a.enabled && a.driver_type == "p115")
-            .map(|a| a.id)
-            .ok_or_else(|| "没有可用的 115 账号".to_owned()),
+    let accounts = StorageAndLibraryRepo::list_storage_accounts(state.db.pool())
+        .await
+        .map_err(|e| e.to_string())?;
+    if let Some(id) = meridian_db::workspace_account(cfg, &accounts).map_err(|e| e.to_string())? {
+        return Ok(id);
     }
+    accounts
+        .into_iter()
+        .find(|a| a.enabled && a.driver_type == "p115")
+        .map(|a| a.id)
+        .ok_or_else(|| "没有可用的 115 账号".to_owned())
 }
 
 /// The 115 account shares are received with.

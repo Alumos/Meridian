@@ -156,6 +156,10 @@ pub fn build_router(state: AppState) -> Router {
             "/accounts/{id}",
             patch(routes::storage::update_account).delete(routes::storage::delete_account),
         )
+        .route(
+            "/accounts/{id}/removal-impact",
+            get(routes::storage::account_removal_impact),
+        )
         .route("/accounts/{id}/probe", post(routes::storage::probe_account))
         .route(
             "/accounts/{id}/speedtest",

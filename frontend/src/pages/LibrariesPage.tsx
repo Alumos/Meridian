@@ -313,7 +313,27 @@ export function LibrariesPage({ user }: { user: SessionUserInfo }) {
       ? (workspaceOf(lib.storage_account_id) ?? EMPTY_CLOUD_WORKSPACE)
       : cloudWs
   const cloudWs: CloudWorkspaceConfig = wsDraft ?? savedWs ?? EMPTY_CLOUD_WORKSPACE
-  const effectiveWsAccountId = cloudWs.account_id ?? primaryAccount?.id ?? ''
+  // The folders of a 115 account that was removed wait for another to be chosen.
+  const accountGone = (ws: CloudWorkspaceConfig | undefined) =>
+    accountsQuery.isSuccess &&
+    !!ws?.account_id &&
+    !accounts.some((a) => a.id === ws.account_id) &&
+    accounts.some((a) => !isPluginDrive(a))
+  const effectiveWsAccountId = accountGone(cloudWs)
+    ? ''
+    : (accounts.find((a) => a.id === cloudWs.account_id)?.id ?? primaryAccount?.id ?? '')
+  const uidOf = (accountId: string | null) => accounts.find((a) => a.id === accountId)?.p115_uid
+
+  function chooseWsAccount(accountId: string) {
+    const from = uidOf(cloudWs.account_id) ?? cloudWs.account_uid
+    const to = uidOf(accountId)
+    const folders = crossesDrives(effectiveWsAccountId, accountId)
+      ? (workspaceOf(accountId) ?? EMPTY_CLOUD_WORKSPACE)
+      : from && to && from !== to
+        ? { ...EMPTY_CLOUD_WORKSPACE, move_unrecognized_on_organize: cloudWs.move_unrecognized_on_organize }
+        : cloudWs
+    setWsDraft({ ...folders, account_id: accountId })
+  }
 
   const saveWorkspaceMutation = useMutation({
     mutationFn: updateCloudWorkspace,
@@ -531,15 +551,19 @@ export function LibrariesPage({ user }: { user: SessionUserInfo }) {
             )}
           </dl>
           <div className="flex shrink-0 items-center gap-2">
-            {savedWs?.pending_cid && (
+            {savedWs?.pending_cid && !accountGone(savedWs) && (
               <Button variant="tonal" onClick={() => openScanDialog(undefined, 'organize')}>
                 <ActivityIcon size={13} />
                 <span>整理待整理目录</span>
               </Button>
             )}
-            <Button disabled={!savedWs} onClick={() => setWsOpen(true)}>
+            <Button
+              variant={accountGone(savedWs) ? 'primary' : undefined}
+              disabled={!savedWs}
+              onClick={() => setWsOpen(true)}
+            >
               <EditIcon size={13} />
-              <span>默认目录</span>
+              <span>{accountGone(savedWs) ? '重新选择工作账号' : '默认目录'}</span>
             </Button>
           </div>
         </section>
@@ -679,7 +703,7 @@ export function LibrariesPage({ user }: { user: SessionUserInfo }) {
             <Button onClick={closeWs}>取消</Button>
             <Button
               variant="primary"
-              disabled={saveWorkspaceMutation.isPending}
+              disabled={saveWorkspaceMutation.isPending || accountGone(cloudWs)}
               onClick={() => saveWorkspaceMutation.mutate({ ...cloudWs, account_id: effectiveWsAccountId || null })}
             >
               {saveWorkspaceMutation.isPending ? '保存中…' : '保存'}
@@ -694,10 +718,7 @@ export function LibrariesPage({ user }: { user: SessionUserInfo }) {
               <GlassSelect
                 ariaLabel="默认工作账号"
                 value={effectiveWsAccountId}
-                onChange={(v) => {
-                  const own = crossesDrives(effectiveWsAccountId, v)
-                  setWsDraft({ ...(own ? (workspaceOf(v) ?? EMPTY_CLOUD_WORKSPACE) : cloudWs), account_id: v || null })
-                }}
+                onChange={chooseWsAccount}
                 options={accounts.map((a) => ({
                   value: a.id,
                   label: a.display_name,

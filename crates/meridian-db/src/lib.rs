@@ -118,8 +118,9 @@ pub use shares::{
 };
 pub use skip::{SkipRepo, SkipRuleRecord, SkipSourceRow};
 pub use storage_and_libraries::{
-    LibraryRecord, NewLibraryParams, NewStorageAccountParams, StorageAccountSummary,
-    StorageAndLibraryRepo, UpdateLibraryParams,
+    AccountRemovalImpact, LibraryRecord, NewLibraryParams, NewStorageAccountParams,
+    StorageAccountSummary, StorageAndLibraryRepo, UpdateLibraryParams, WorkspaceAccountRemoved,
+    workspace_account,
 };
 pub use subtitles::{
     EmbeddedSubtitleTag, GeneratedSubtitle, MediaSubtitleRecord, NewSubtitleParams,

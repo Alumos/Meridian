@@ -47,6 +47,9 @@ pub enum MediaError {
     #[error("整理执行被安全策略拦截：{0}")]
     SafetyBlocked(String),
 
+    #[error(transparent)]
+    WorkspaceAccountRemoved(meridian_db::WorkspaceAccountRemoved),
+
     /// No folder to move organized files into; names the drive and where to choose one.
     #[error("{0}")]
     NoTargetFolder(String),

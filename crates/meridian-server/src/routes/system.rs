@@ -639,7 +639,7 @@ pub struct CloudWorkspaceQuery {
 pub async fn get_cloud_workspace(
     State(state): State<AppState>,
     RequestId(request_id): RequestId,
-    _auth: AuthUser,
+    auth: AuthUser,
     Query(query): Query<CloudWorkspaceQuery>,
 ) -> Result<ApiSuccess<CloudWorkspaceConfig>, ApiError> {
     let drive = drive_workspace(&state, query.account_id, &request_id).await?;
@@ -655,6 +655,9 @@ pub async fn get_cloud_workspace(
         .and_then(|val| serde_json::from_value::<CloudWorkspaceConfig>(val).ok())
         .unwrap_or_default();
     cfg.normalize();
+    cfg.account_uid = cfg
+        .account_uid
+        .filter(|_| auth.role == UserRole::SuperAdmin);
     if is_drive {
         cfg.account_id = query.account_id;
     }
@@ -670,6 +673,20 @@ pub async fn update_cloud_workspace(
     Json(mut payload): Json<CloudWorkspaceConfig>,
 ) -> Result<ApiSuccess<CloudWorkspaceConfig>, ApiError> {
     payload.normalize();
+    payload.account_uid = None;
+    let accounts = StorageAndLibraryRepo::list_storage_accounts(state.db.pool())
+        .await
+        .map_err(|err| ApiError::from_db(&err, &request_id))?;
+    if payload
+        .account_id
+        .is_some_and(|id| !accounts.iter().any(|a| a.id == id))
+    {
+        return Err(ApiError::bad_request(
+            "WORKSPACE_ACCOUNT_REMOVED",
+            "这个工作账号已被删除，请重新选择工作账号",
+            &request_id,
+        ));
+    }
     validate_cloud_workspace_cid(
         payload.pending_cid.as_deref(),
         "默认待整理目录",
@@ -775,6 +792,7 @@ pub async fn bootstrap_cloud_workspace(
 
     let cfg = CloudWorkspaceConfig {
         account_id: Some(account.id),
+        account_uid: None,
         pending_cid: Some(pending_cid),
         pending_path: Some(pending_path),
         library_root_cid: Some(library_cid),

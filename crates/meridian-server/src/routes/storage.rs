@@ -8,8 +8,8 @@ use meridian_core::{
     LibraryDeliveryMode, PresetDomain, evaluate_effective_config, find_official_preset,
 };
 use meridian_db::{
-    CloudDriveRepo, LibraryRecord, MediaRepo, NewStorageAccountParams, PresetRepo,
-    StorageAccountSummary, StorageAndLibraryRepo, UpdateLibraryParams,
+    AccountRemovalImpact, CloudDriveRepo, LibraryRecord, MediaRepo, NewStorageAccountParams,
+    PresetRepo, StorageAccountSummary, StorageAndLibraryRepo, UpdateLibraryParams,
 };
 use meridian_storage::AccountProbeReport;
 use serde::{Deserialize, Serialize};
@@ -262,6 +262,19 @@ async fn refuse_plugin_drive(state: &AppState, id: Uuid, request_id: &str) -> Re
         ));
     }
     Ok(())
+}
+
+/// `GET /api/v1/accounts/{id}/removal-impact` tells what deleting the account would take along.
+pub async fn account_removal_impact(
+    State(state): State<AppState>,
+    RequestId(request_id): RequestId,
+    _admin: AdminUser,
+    Path(id): Path<Uuid>,
+) -> Result<ApiSuccess<AccountRemovalImpact>, ApiError> {
+    let impact = StorageAndLibraryRepo::removal_impact(state.db.pool(), id)
+        .await
+        .map_err(|err| ApiError::from_db(&err, &request_id))?;
+    Ok(ApiSuccess::ok(impact, request_id))
 }
 
 /// `DELETE /api/v1/accounts/{id}` removes a bound storage account and its vault secret.

@@ -1,8 +1,8 @@
 //! Typed `PostgreSQL` repositories for `storage_accounts` and `libraries`.
 
 use meridian_core::{
-    DerivedLibrarySpec, LibraryDeliveryMode, SecretScope, SecretVault,
-    derive_libraries_from_classify_config,
+    CLOUD_WORKSPACE_SETTINGS_KEY, CloudWorkspaceConfig, DerivedLibrarySpec, LibraryDeliveryMode,
+    SecretScope, SecretVault, derive_libraries_from_classify_config,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -32,6 +32,35 @@ pub struct StorageAccountSummary {
     pub daily_traffic_limit_bytes: Option<i64>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+}
+
+/// The default folders belong to a 115 account that was removed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("默认目录的工作账号已被删除，请在「媒体库目录 → 默认目录」里重新选择工作账号")]
+pub struct WorkspaceAccountRemoved;
+
+/// The account the default folders belong to; `None` when no 115 account was chosen, or none
+/// is left to choose.
+pub fn workspace_account(
+    workspace: &CloudWorkspaceConfig,
+    accounts: &[StorageAccountSummary],
+) -> Result<Option<Uuid>, WorkspaceAccountRemoved> {
+    match workspace.account_id {
+        Some(id) if accounts.iter().any(|a| a.id == id) => Ok(Some(id)),
+        Some(_) if accounts.iter().any(|a| a.driver_type == "p115") => Err(WorkspaceAccountRemoved),
+        _ => Ok(None),
+    }
+}
+
+/// What removing a storage account takes along.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow, Serialize)]
+pub struct AccountRemovalImpact {
+    /// Another login of the same 115 user takes everything over: nothing is lost.
+    pub handed_over: bool,
+    /// Films and series with files on this account.
+    pub titles: i64,
+    /// The default folders are this account's.
+    pub holds_workspace: bool,
 }
 
 /// Parameters for creating a storage account inside a transaction.
@@ -92,6 +121,18 @@ pub struct UpdateLibraryParams {
 
 /// `PostgreSQL` storage account and library repository.
 pub struct StorageAndLibraryRepo;
+
+/// Another login of the 115 user behind account `$1`: a scanned one before `OpenAPI`, which can
+/// do less, then the oldest.
+macro_rules! same_user_login {
+    () => {
+        "SELECT o.id FROM storage_accounts a \
+         JOIN storage_accounts o ON o.driver_type = 'p115' AND o.p115_uid = a.p115_uid \
+         WHERE a.id = $1 AND a.driver_type = 'p115' AND o.id <> a.id AND o.enabled \
+           AND btrim(a.p115_uid) <> '' \
+         ORDER BY o.p115_ssoent IS NOT DISTINCT FROM 'OPENAPI', o.created_at LIMIT 1"
+    };
+}
 
 macro_rules! storage_account_cols {
     () => {
@@ -189,6 +230,22 @@ impl StorageAndLibraryRepo {
         .bind(params.max_concurrency)
         .fetch_one(&mut **tx)
         .await?;
+        if let Some(uid) = params.p115_uid {
+            // The default folders of a removed account go to the same 115 user added again.
+            sqlx::query(
+                "UPDATE system_settings \
+                 SET value = (value - 'account_uid') || jsonb_build_object('account_id', $2::text), \
+                     updated_at = now() \
+                 WHERE key = $1 AND value->>'account_uid' = $3 \
+                   AND NOT EXISTS (SELECT 1 FROM storage_accounts a \
+                                   WHERE a.id::text = value->>'account_id')",
+            )
+            .bind(CLOUD_WORKSPACE_SETTINGS_KEY)
+            .bind(id)
+            .bind(uid)
+            .execute(&mut **tx)
+            .await?;
+        }
         Ok(row)
     }
 
@@ -339,9 +396,54 @@ impl StorageAndLibraryRepo {
         Ok(account)
     }
 
+    /// What [`Self::delete_storage_account`] would take along.
+    pub async fn removal_impact(
+        pool: &PgPool,
+        account_id: Uuid,
+    ) -> Result<AccountRemovalImpact, DbError> {
+        Ok(sqlx::query_as(concat!(
+            "SELECT EXISTS (",
+            same_user_login!(),
+            ") AS handed_over, \
+             (SELECT count(DISTINCT f.media_item_id) FROM media_files f \
+              JOIN storage_nodes n ON n.id = f.storage_node_id \
+              WHERE n.account_id = $1 AND f.is_current) AS titles, \
+             EXISTS (SELECT 1 FROM system_settings \
+                     WHERE key = $2 AND value->>'account_id' = $1::text) AS holds_workspace"
+        ))
+        .bind(account_id)
+        .bind(CLOUD_WORKSPACE_SETTINGS_KEY)
+        .fetch_one(pool)
+        .await?)
+    }
+
     /// Deletes a storage account and cleans up its bound secret row inside a transaction.
+    ///
+    /// Another login of the same 115 user sees the same files, so it takes over the files,
+    /// libraries and default folders. Without one, the default folders remember the user.
     pub async fn delete_storage_account(pool: &PgPool, account_id: Uuid) -> Result<bool, DbError> {
         let mut tx = pool.begin().await?;
+        let heir = sqlx::query_scalar::<_, Uuid>(same_user_login!())
+            .bind(account_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if let Some(heir) = heir {
+            Self::hand_over_tx(&mut tx, account_id, heir).await?;
+        }
+        sqlx::query(
+            "UPDATE system_settings s \
+             SET value = CASE WHEN $3::uuid IS NULL \
+                     THEN s.value || jsonb_build_object('account_uid', a.p115_uid) \
+                     ELSE s.value || jsonb_build_object('account_id', $3::text) END, \
+                 updated_at = now() \
+             FROM storage_accounts a \
+             WHERE s.key = $1 AND a.id = $2 AND s.value->>'account_id' = $2::text",
+        )
+        .bind(CLOUD_WORKSPACE_SETTINGS_KEY)
+        .bind(account_id)
+        .bind(heir)
+        .execute(&mut *tx)
+        .await?;
         let secret_id = sqlx::query_scalar::<_, Option<Uuid>>(
             "DELETE FROM storage_accounts WHERE id = $1 RETURNING secret_id",
         )
@@ -360,6 +462,37 @@ impl StorageAndLibraryRepo {
         }
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// Moves the files, shares and libraries of `from` to `to`, another login of the same user.
+    async fn hand_over_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        from: Uuid,
+        to: Uuid,
+    ) -> Result<(), DbError> {
+        for sql in [
+            // Files both know: whatever refers to the one going away refers to the one staying.
+            "UPDATE media_files f SET storage_node_id = k.id FROM storage_nodes n \
+             JOIN storage_nodes k ON k.account_id = $2 AND k.remote_id = n.remote_id \
+             WHERE n.account_id = $1 AND f.storage_node_id = n.id",
+            "UPDATE storage_nodes c SET parent_node_id = k.id FROM storage_nodes n \
+             JOIN storage_nodes k ON k.account_id = $2 AND k.remote_id = n.remote_id \
+             WHERE n.account_id = $1 AND c.parent_node_id = n.id",
+            "UPDATE storage_nodes n SET account_id = $2 WHERE n.account_id = $1 \
+             AND NOT EXISTS (SELECT 1 FROM storage_nodes k \
+                             WHERE k.account_id = $2 AND k.remote_id = n.remote_id)",
+            "UPDATE share_links s SET account_id = $2 WHERE s.account_id = $1 \
+             AND NOT EXISTS (SELECT 1 FROM share_links k \
+                             WHERE k.account_id = $2 AND k.share_code = s.share_code)",
+            "UPDATE libraries SET storage_account_id = $2 WHERE storage_account_id = $1",
+        ] {
+            sqlx::query(sql)
+                .bind(from)
+                .bind(to)
+                .execute(&mut **tx)
+                .await?;
+        }
+        Ok(())
     }
 
     /// Synchronizes media libraries against an evaluated `classify.*` preset without touching
@@ -672,5 +805,123 @@ mod tests {
                 .await
                 .expect("cleanup")
         );
+    }
+
+    fn login<'a>(uid: &'a str, ssoent: &'a str) -> NewStorageAccountParams<'a> {
+        NewStorageAccountParams {
+            id: None,
+            driver_type: "p115",
+            display_name: "fixture",
+            account_role: "primary",
+            p115_uid: Some(uid),
+            p115_ssoent: Some(ssoent),
+            secret_id: None,
+            max_concurrency: 4,
+        }
+    }
+
+    async fn add(pool: &PgPool, params: NewStorageAccountParams<'_>) -> Uuid {
+        let mut tx = pool.begin().await.unwrap();
+        let account = StorageAndLibraryRepo::create_storage_account_tx(&mut tx, params)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        account.id
+    }
+
+    async fn chosen(pool: &PgPool) -> Result<Option<Uuid>, WorkspaceAccountRemoved> {
+        let workspace: CloudWorkspaceConfig =
+            crate::SystemSettingsRepo::get_typed_or_default(pool, CLOUD_WORKSPACE_SETTINGS_KEY)
+                .await
+                .unwrap();
+        assert_eq!(workspace.pending_cid.as_deref(), Some("42"));
+        let accounts = StorageAndLibraryRepo::list_storage_accounts(pool)
+            .await
+            .unwrap();
+        workspace_account(&workspace, &accounts)
+    }
+
+    /// `MERIDIAN_ACCOUNT_TEST_DATABASE_URL=… cargo test -p meridian-db -- --ignored removed_115`.
+    #[tokio::test]
+    #[ignore = "needs an empty database in MERIDIAN_ACCOUNT_TEST_DATABASE_URL"]
+    async fn a_removed_115_account_leaves_its_folders_to_the_same_user() {
+        let url = std::env::var("MERIDIAN_ACCOUNT_TEST_DATABASE_URL").unwrap();
+        let pool = PgPool::connect(&url).await.unwrap();
+        crate::MIGRATOR.run(&pool).await.unwrap();
+
+        let first = add(&pool, login("100", "A1")).await;
+        let workspace = CloudWorkspaceConfig {
+            account_id: Some(first),
+            pending_cid: Some("42".to_owned()),
+            ..CloudWorkspaceConfig::default()
+        };
+        crate::SystemSettingsRepo::upsert_json(
+            &pool,
+            CLOUD_WORKSPACE_SETTINGS_KEY,
+            &json!(workspace),
+            None,
+        )
+        .await
+        .unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO libraries (name, media_kind, root_path, storage_account_id)
+                 SELECT 'm', 'movie', '/m', id FROM storage_accounts;
+             INSERT INTO media_items (library_id, media_kind, title, media_source, media_external_id)
+                 SELECT id, 'movie', t, 'tmdb', t FROM libraries, unnest(ARRAY['1', '2']) t;
+             INSERT INTO storage_nodes (account_id, remote_id, name, is_dir)
+                 SELECT id, t, t, FALSE FROM storage_accounts, unnest(ARRAY['1', '2']) t;
+             INSERT INTO media_files (media_item_id, storage_node_id, local_or_strm_path)
+                 SELECT i.id, n.id, '/m/' || i.title || '.strm'
+                 FROM media_items i JOIN storage_nodes n ON n.remote_id = i.title;",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // Another login of the same user, which already knows one of the files, takes over.
+        let second = add(&pool, login("100", "H3")).await;
+        sqlx::query("INSERT INTO storage_nodes (account_id, remote_id, name, is_dir) VALUES ($1, '1', '1', FALSE)")
+            .bind(second)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let impact = |id| StorageAndLibraryRepo::removal_impact(&pool, id);
+        assert_eq!(
+            impact(first).await.unwrap(),
+            AccountRemovalImpact {
+                handed_over: true,
+                titles: 2,
+                holds_workspace: true
+            }
+        );
+        assert!(
+            StorageAndLibraryRepo::delete_storage_account(&pool, first)
+                .await
+                .unwrap()
+        );
+        assert_eq!(chosen(&pool).await, Ok(Some(second)));
+        let kept: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM media_files f JOIN storage_nodes n
+                         ON n.id = f.storage_node_id WHERE n.account_id = $1),
+                    (SELECT count(*) FROM storage_nodes),
+                    (SELECT count(*) FROM libraries WHERE storage_account_id = $1)",
+        )
+        .bind(second)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept, (2, 2, 1));
+
+        // Without one, nobody else gets the folders …
+        assert!(!impact(second).await.unwrap().handed_over);
+        StorageAndLibraryRepo::delete_storage_account(&pool, second)
+            .await
+            .unwrap();
+        assert_eq!(chosen(&pool).await, Ok(None), "no 115 account is left");
+        add(&pool, login("200", "A1")).await;
+        assert_eq!(chosen(&pool).await, Err(WorkspaceAccountRemoved));
+        // … until the user is back.
+        let back = add(&pool, login("100", "A1")).await;
+        assert_eq!(chosen(&pool).await, Ok(Some(back)));
     }
 }

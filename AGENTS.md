@@ -81,6 +81,12 @@
 - 夸克直链拒绝带外站来源页的请求，浏览器拖动时又会绕过 302 直接请求，所以 `frontend/index.html` 的 `referrer` 必须保持 `same-origin`，不能放宽；也不能改成 `no-referrer`，`viewer_network.rs` 要读同站的来源；
 - 转发时不能向网盘请求「读到文件末尾」：夸克会把这种连接限到约 0.1 MB/s。`read_ahead.rs` 只发短分段，同时最多 2 个连接；连接数关系到用户账号的风控，不要随意调大。
 
+## 删除 115 账号
+
+- 设置和任务里存的账号编号可能已经失效。取默认目录的账号一律用 `meridian_db::workspace_account`，不要直接用 `cloud_workspace.account_id`：账号没了、又还有别的 115 号时要报错让用户重选，不能悄悄换一个号，目录编号在别的号上不通用；
+- 删除走 `delete_storage_account`：同一 `p115_uid` 还有别的登录端就把 `storage_nodes`、分享、媒体库和默认目录转过去；没有就在设置里留下 `account_uid`，同一个号再添加时自动接回。以后新增按账号存的数据，要同时加进 `hand_over_tx` 和测试 `a_removed_115_account_leaves_its_folders_to_the_same_user`（空库，`MERIDIAN_ACCOUNT_TEST_DATABASE_URL`）；
+- 账号删除后影片条目还在，但 `storage_node_id` 是空的。再扫描到同一个文件时要接回原条目（`lost_its_drive_file`），不能当成重复：否则影片一直不能播放，重复清理还会把唯一的源文件列为多余。
+
 ## 借号播放（`borrow_play.rs`）
 
 - 成员的专属 115 小号没有这部影片时，播放池用 `Source::Borrow` 把影片按 SHA-1 秒传到小号根目录的 `Meridian 临时播放`，再用小号的 pickcode 取直链；记录在 `borrowed_copies`/`borrow_dirs`。115 的二次校验由持有文件的账号读一小段直链应答，Cookie 秒传走 `p115-rs` 的 `upload_init`（`initupload.php`）；

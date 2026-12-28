@@ -22,6 +22,7 @@ use meridian_db::{
     NewOrganizeLogParams, NewSubtitleParams, OrganizeLogRecord, OrganizeRepo, PgPool, PresetRepo,
     RecognitionRuleRepo, SecretRepo, StorageAccountSummary, StorageAndLibraryRepo, SubtitleRepo,
     SystemSettingsRepo, UpsertMediaFileParams, UpsertMediaItemParams, UpsertStorageNodeParams,
+    workspace_account,
 };
 use meridian_storage::{LocalFsService, P115FsService, ProtectedCidSet, StoragePool};
 use serde::{Deserialize, Serialize};
@@ -490,6 +491,24 @@ fn default_cloud_account(accounts: &[StorageAccountSummary]) -> Option<&StorageA
         .find(|a| a.account_role == "primary")
         .or_else(|| usable(true).next())
         .or_else(|| usable(false).next())
+}
+
+/// Whether `existing` is `input` from before its drive account was removed, which leaves the
+/// library entry without a drive file to play.
+fn lost_its_drive_file(existing: &MediaFileRecord, input: &MediaCandidateInput) -> bool {
+    let path = existing.local_or_strm_path.as_str();
+    let in_drive = path.starts_with("115://")
+        || Path::new(path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("strm"));
+    let same_content = match (existing.sha1.as_deref(), input.sha1.as_deref()) {
+        (Some(a), Some(b)) => a.trim().eq_ignore_ascii_case(b.trim()),
+        _ => {
+            existing.size_bytes > 0
+                && u64::try_from(existing.size_bytes).is_ok_and(|size| size == input.size_bytes)
+        }
+    };
+    existing.storage_node_id.is_none() && in_drive && same_content
 }
 
 fn library_cids(lib: &LibraryRecord) -> [Option<&String>; 3] {
@@ -1194,11 +1213,24 @@ impl MediaPipelineService {
         let mut discovered_items: Vec<MediaCandidateInput> = Vec::new();
         let mut share_continuation = None;
         let mut notices = Vec::new();
-        let mut active_account_id = req
-            .account_id
-            .or(explicit_lib_account)
-            .or(cloud_workspace.account_id)
-            .or_else(|| default_cloud_account(&accounts).map(|a| a.id));
+        let mut removed_account = None;
+        let mut active_account_id = req.account_id.or(explicit_lib_account);
+        if active_account_id.is_none() {
+            active_account_id = match workspace_account(&cloud_workspace, &accounts) {
+                Ok(chosen) => chosen.or_else(|| default_cloud_account(&accounts).map(|a| a.id)),
+                Err(removed) => {
+                    removed_account = Some(removed);
+                    None
+                }
+            };
+        }
+        // What a cloud folder is refused with; local ones need no account.
+        let no_account = |otherwise: String| {
+            removed_account.map_or_else(
+                || MediaError::SafetyBlocked(otherwise),
+                MediaError::WorkspaceAccountRemoved,
+            )
+        };
         let source_account = match req.source_mode {
             ScanSourceMode::Library => explicit_lib_account.or(active_account_id),
             ScanSourceMode::LocalDir => None,
@@ -1213,9 +1245,8 @@ impl MediaPipelineService {
 
         match req.source_mode {
             ScanSourceMode::P115LifeEvents => {
-                let acct_id = active_account_id.ok_or_else(|| {
-                    MediaError::SafetyBlocked("尚未配置或启用任何 115 存储账号".to_owned())
-                })?;
+                let acct_id = active_account_id
+                    .ok_or_else(|| no_account("尚未配置或启用任何 115 存储账号".to_owned()))?;
                 let mut watched: Vec<u64> = libraries
                     .iter()
                     .filter_map(|l| l.pending_cid.as_deref())
@@ -1264,9 +1295,8 @@ impl MediaPipelineService {
                 }
             }
             ScanSourceMode::P115Dir => {
-                let acct_id = active_account_id.ok_or_else(|| {
-                    MediaError::SafetyBlocked("尚未配置或启用任何 115 存储账号".to_owned())
-                })?;
+                let acct_id = active_account_id
+                    .ok_or_else(|| no_account("尚未配置或启用任何 115 存储账号".to_owned()))?;
                 let raw_cid = req
                     .remote_cid
                     .as_deref()
@@ -1297,9 +1327,8 @@ impl MediaPipelineService {
                 .await?;
             }
             ScanSourceMode::P115Share => {
-                let acct_id = active_account_id.ok_or_else(|| {
-                    MediaError::SafetyBlocked("尚未配置或启用任何 115 存储账号".to_owned())
-                })?;
+                let acct_id = active_account_id
+                    .ok_or_else(|| no_account("尚未配置或启用任何 115 存储账号".to_owned()))?;
                 let share = req.share.as_ref().ok_or_else(|| {
                     MediaError::SafetyBlocked("分享直连入库缺少分享信息".to_owned())
                 })?;
@@ -1359,7 +1388,7 @@ impl MediaPipelineService {
 
                 if let Some(cid_str) = cloud_cid_opt {
                     let acct_id = lib_acct.ok_or_else(|| {
-                        MediaError::SafetyBlocked(format!(
+                        no_account(format!(
                             "媒体库「{}」绑定了 115 目录但没有可用的 115 存储账号",
                             lib.name
                         ))
@@ -3158,6 +3187,42 @@ impl MediaPipelineService {
             MediaRepo::find_current_files_for_slot_tx(&mut tx, item_id, episode_id, "default")
                 .await?;
         for existing in &current_files {
+            if lost_its_drive_file(existing, input)
+                && let Some(node_id) = input.storage_node_id
+            {
+                MediaRepo::relink_media_file_tx(&mut tx, existing.id, node_id, &input.full_path)
+                    .await?;
+                tx.commit().await.map_err(meridian_db::DbError::from)?;
+                let message = "已重新关联网盘里的文件";
+                if existing_log_id.is_some() {
+                    return self
+                        .record_skipped_existing(
+                            existing_log_id,
+                            input,
+                            &parsed,
+                            &details,
+                            existing.washing_score,
+                            base_audit,
+                            item_id,
+                            existing.id,
+                            &existing.local_or_strm_path,
+                            "indexed",
+                            None,
+                            message,
+                        )
+                        .await;
+                }
+                // Nothing new came in: a log entry would announce it as an arrival.
+                return Ok((
+                    OrganizeItemOutcome::new(input, "indexed", message)
+                        .with_work(&details)
+                        .with_target(Some(existing.local_or_strm_path.clone()))
+                        .with_score(existing.washing_score)
+                        .with_media_refs(item_id, existing.id)
+                        .with_audit(Some(base_audit)),
+                    None,
+                ));
+            }
             if let (Some(cand_sha), Some(ex_sha)) =
                 (input.sha1.as_deref(), existing.sha1.as_deref())
                 && cand_sha.eq_ignore_ascii_case(ex_sha)
@@ -3176,7 +3241,7 @@ impl MediaPipelineService {
                         existing.id,
                         &existing.local_or_strm_path,
                         "duplicate",
-                        "库内已存在相同 SHA-1 媒体文件",
+                        Some("库内已存在相同 SHA-1 媒体文件"),
                         "命中同 SHA-1 去重，保留已有版本",
                     )
                     .await;
@@ -3205,7 +3270,7 @@ impl MediaPipelineService {
                         existing.id,
                         &existing.local_or_strm_path,
                         "skipped_inferior",
-                        &msg,
+                        Some(&msg),
                         &msg,
                     )
                     .await;
@@ -4412,7 +4477,7 @@ impl MediaPipelineService {
         existing_file_id: Uuid,
         existing_path: &str,
         status: &str,
-        error_message: &str,
+        error_message: Option<&str>,
         outcome_message: &str,
     ) -> Result<(OrganizeItemOutcome, Option<Uuid>), MediaError> {
         let (existing_dir, existing_file) = split_dir_and_file(existing_path);
@@ -4433,7 +4498,7 @@ impl MediaPipelineService {
                 Some(item_id),
                 Some(existing_file_id),
                 status,
-                Some(error_message),
+                error_message,
                 &snap,
                 None,
                 input.remote_id.as_deref(),
@@ -6920,6 +6985,65 @@ mod tests {
         assert_eq!(current_node().await, before);
         let kept = OrganizeRepo::get(&pool, log).await.unwrap().unwrap();
         assert_eq!(kept.status, "indexed");
+
+        // Scanned again after its account was removed and added back, the file belongs to the
+        // same entry; one the library has on disk is still a duplicate.
+        let entry = before[0].0;
+        for (remote_id, path, sha1, status) in [
+            (
+                "902",
+                "115://gone/m/The Matrix.iso",
+                Some(sha1.clone()),
+                "indexed",
+            ),
+            ("903", "/strm/m/The Matrix.strm", None, "indexed"),
+            ("904", "/m/The Matrix.iso", Some(sha1.clone()), "duplicate"),
+        ] {
+            sqlx::query("UPDATE media_files SET storage_node_id = NULL, local_or_strm_path = $1")
+                .bind(path)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let node = MediaRepo::upsert_storage_node(
+                &pool,
+                UpsertStorageNodeParams {
+                    account_id: account,
+                    parent_node_id: None,
+                    remote_id,
+                    pickcode: Some("pc"),
+                    sha1: sha1.as_deref(),
+                    name: "The Matrix.iso",
+                    is_dir: false,
+                    size_bytes: 7_000_000_000,
+                    remote_mtime: None,
+                },
+            )
+            .await
+            .unwrap()
+            .id;
+            let mut found = input.clone();
+            found.full_path = "115://back/m/The Matrix.iso".to_owned();
+            found.remote_id = Some(remote_id.to_owned());
+            found.sha1 = sha1;
+            found.storage_node_id = Some(node);
+            OrganizeRepo::set_snapshot_input(&pool, log, &json!(found))
+                .await
+                .unwrap();
+            // No file of its own, or re-identifying would remove the entry first.
+            sqlx::query(
+                "UPDATE organize_logs SET media_file_id = NULL, status = 'needs_manual_fix'",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            let outcome = service
+                .reidentify_log(log, matrix(), "movie")
+                .await
+                .unwrap();
+            assert_eq!(outcome.status, status, "{path}");
+            let linked = (status == "indexed").then_some(node);
+            assert_eq!(current_node().await, vec![(entry, linked)], "{path}");
+        }
     }
 
     /// A pipeline over `inbox` and `library` in a new temporary folder, with `server` as `TMDb`.

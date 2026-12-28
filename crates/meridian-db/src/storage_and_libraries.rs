@@ -10,8 +10,8 @@ use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::DbError;
 use crate::secrets::SecretRepo;
+use crate::{DbError, RelinkRepo};
 
 /// Redacted projection of `storage_accounts` safe to expose in dashboard APIs.
 #[derive(Debug, Clone, FromRow, Serialize)]
@@ -245,6 +245,7 @@ impl StorageAndLibraryRepo {
             .bind(uid)
             .execute(&mut **tx)
             .await?;
+            RelinkRepo::return_files_tx(tx, id, uid.trim()).await?;
         }
         Ok(row)
     }
@@ -420,7 +421,7 @@ impl StorageAndLibraryRepo {
     /// Deletes a storage account and cleans up its bound secret row inside a transaction.
     ///
     /// Another login of the same 115 user sees the same files, so it takes over the files,
-    /// libraries and default folders. Without one, the default folders remember the user.
+    /// libraries and default folders. Without one, both wait for the user to be added again.
     pub async fn delete_storage_account(pool: &PgPool, account_id: Uuid) -> Result<bool, DbError> {
         let mut tx = pool.begin().await?;
         let heir = sqlx::query_scalar::<_, Uuid>(same_user_login!())
@@ -429,6 +430,8 @@ impl StorageAndLibraryRepo {
             .await?;
         if let Some(heir) = heir {
             Self::hand_over_tx(&mut tx, account_id, heir).await?;
+        } else {
+            RelinkRepo::keep_files_tx(&mut tx, account_id).await?;
         }
         sqlx::query(
             "UPDATE system_settings s \
@@ -844,6 +847,7 @@ mod tests {
     /// `MERIDIAN_ACCOUNT_TEST_DATABASE_URL=… cargo test -p meridian-db -- --ignored removed_115`.
     #[tokio::test]
     #[ignore = "needs an empty database in MERIDIAN_ACCOUNT_TEST_DATABASE_URL"]
+    #[allow(clippy::too_many_lines)]
     async fn a_removed_115_account_leaves_its_folders_to_the_same_user() {
         let url = std::env::var("MERIDIAN_ACCOUNT_TEST_DATABASE_URL").unwrap();
         let pool = PgPool::connect(&url).await.unwrap();
@@ -920,8 +924,69 @@ mod tests {
         assert_eq!(chosen(&pool).await, Ok(None), "no 115 account is left");
         add(&pool, login("200", "A1")).await;
         assert_eq!(chosen(&pool).await, Err(WorkspaceAccountRemoved));
-        // … until the user is back.
+        // … until the user is back, who also finds the files where they were.
+        let linked = async |account: Uuid| -> Vec<(String, Option<String>, String)> {
+            sqlx::query_as(
+                "SELECT n.remote_id, n.pickcode, f.local_or_strm_path
+                 FROM media_files f JOIN storage_nodes n ON n.id = f.storage_node_id
+                 WHERE n.account_id = $1 ORDER BY n.remote_id",
+            )
+            .bind(account)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        };
         let back = add(&pool, login("100", "A1")).await;
         assert_eq!(chosen(&pool).await, Ok(Some(back)));
+        let rows = linked(back).await;
+        let expected = |id: &str| (id.to_owned(), None, format!("/m/{id}.strm"));
+        assert_eq!(rows, [expected("1"), expected("2")]);
+
+        // The same for a file read through a share, and one with a drive path and pickcode.
+        sqlx::query(
+            "UPDATE storage_nodes SET is_zero_byte_share = TRUE, share_code = 'swabc', share_receive_code = '1234' WHERE remote_id = '1'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE storage_nodes SET pickcode = 'pc2' WHERE remote_id = '2'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE media_files SET local_or_strm_path = '115://' || $1::text || '/剧集/e.mkv' WHERE local_or_strm_path = '/m/2.strm'")
+            .bind(back)
+            .execute(&pool)
+            .await
+            .unwrap();
+        StorageAndLibraryRepo::delete_storage_account(&pool, back)
+            .await
+            .unwrap();
+        assert!(RelinkRepo::any_lost(&pool).await.unwrap());
+        let again = add(&pool, login("100", "H3")).await;
+        assert_eq!(
+            linked(again).await,
+            [
+                expected("1"),
+                (
+                    "2".to_owned(),
+                    Some("pc2".to_owned()),
+                    format!("115://{again}/剧集/e.mkv")
+                )
+            ]
+        );
+        let share: (Option<String>, i64) = sqlx::query_as(
+            "SELECT (SELECT share_receive_code FROM storage_nodes WHERE is_zero_byte_share),
+                    (SELECT count(*) FROM share_links WHERE share_code = 'swabc' AND invalid_since IS NULL)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(share, (Some("1234".to_owned()), 1));
+        assert!(!RelinkRepo::any_lost(&pool).await.unwrap());
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM removed_account_files")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(kept, 0);
     }
 }

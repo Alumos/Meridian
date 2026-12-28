@@ -25,6 +25,7 @@ export const TOPIC_LABELS: Record<string, string> = {
   'media.subtitle_fill': '补齐简中字幕',
   'media.subtitle_download': '下载字幕到本地',
   'system.database_cleanup': '数据清理',
+  'account.relink': '找回网盘文件',
   'organize.reidentify': '重新识别',
   'organize.rollback': '撤回整理',
   'plugin.task': '插件定时任务',

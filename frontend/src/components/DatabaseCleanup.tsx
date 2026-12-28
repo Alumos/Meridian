@@ -23,7 +23,7 @@ const LABELS: Record<CleanupKind, string> = {
 
 /** What is lost, for the kinds that are not selected on their own. */
 const LOSSES: Partial<Record<CleanupKind, string>> = {
-  unplayable_files: '播放进度和生成的 STRM 会一起删除',
+  unplayable_files: '播放进度和生成的 STRM 会一起删除，重新添加账号也不能恢复',
   empty_works: '重新入库时再刮削',
   stale_logs: '这些整理不能再撤销',
 }

@@ -5,6 +5,7 @@ import { Button, LinkButton } from '../components/Button'
 import { Segmented } from '../components/Segmented'
 import { Switch } from '../components/Switch'
 import { AppShell } from '../components/AppShell'
+import { Dialog } from '../components/Dialog'
 import { DriveIcon, useDriveIcon } from '../components/DriveIcon'
 import { GlassSelect, type GlassSelectOption } from '../components/GlassSelect'
 import {
@@ -29,6 +30,7 @@ import { errorText } from '../lib/format'
 import {
   create115Account,
   deleteAccount,
+  fetchAccountRemovalImpact,
   isPluginDrive,
   fetchClientApps,
   fetchPlaybackPool,
@@ -41,6 +43,7 @@ import {
   type AccountProbeReport,
   type PoolAccountStatus,
   type SessionUserInfo,
+  type StorageAccountSummary,
 } from '../lib/api'
 
 const ACCOUNT_ROLE_OPTIONS: GlassSelectOption[] = [
@@ -58,6 +61,7 @@ export function StoragePage({ user }: { user: SessionUserInfo }) {
   const [poolNotice, setPoolNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null)
   const [probeReports, setProbeReports] = useState<Record<string, AccountProbeReport>>({})
   const [probingId, setProbingId] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<StorageAccountSummary | null>(null)
   const [tuningId, setTuningId] = useState<string | null>(null)
   const [renamingId, setRenamingId] = useState<string | null>(null)
 
@@ -154,8 +158,10 @@ export function StoragePage({ user }: { user: SessionUserInfo }) {
   const deleteMutation = useMutation({
     mutationFn: deleteAccount,
     onSuccess: async () => {
+      setRemoving(null)
       setPoolNotice(null)
       await queryClient.invalidateQueries({ queryKey: ['accounts'] })
+      await queryClient.invalidateQueries({ queryKey: ['settings', 'cloud-workspace'] })
       await queryClient.invalidateQueries({ queryKey: ['fs', 'sources'] })
       await queryClient.invalidateQueries({ queryKey: ['system', 'overview'] })
     },
@@ -420,8 +426,10 @@ export function StoragePage({ user }: { user: SessionUserInfo }) {
                           <Button
                             variant="ghost"
                             size="icon-sm"
-                            onClick={() => deleteMutation.mutate(acct.id)}
-                            disabled={deleteMutation.isPending}
+                            onClick={() => {
+                              deleteMutation.reset()
+                              setRemoving(acct)
+                            }}
                             title="移除账号并清理对应密文"
                             style={{ color: 'var(--mrd-danger)' }}
                           >
@@ -585,6 +593,22 @@ export function StoragePage({ user }: { user: SessionUserInfo }) {
           </div>
         )}
       </div>
+
+      <RemoveAccountDialog
+        account={removing}
+        pending={deleteMutation.isPending}
+        error={deleteMutation.error}
+        onClose={() => setRemoving(null)}
+        onConfirm={(id) => deleteMutation.mutate(id)}
+        onRescan={() => {
+          // The same client again renews this account instead of adding another.
+          const app = clientApps.find((opt) => opt.ssoent === removing?.p115_ssoent)?.app ?? 'apple_tv'
+          setBindState({ ...createInitialP115BindState(false), qrClientApp: app, cookieClientApp: app })
+          setRemoving(null)
+          setShowAdd(true)
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        }}
+      />
     </AppShell>
   )
 }
@@ -718,5 +742,67 @@ function RenameForm({
         <CheckIcon size={14} />
       </Button>
     </form>
+  )
+}
+
+function RemoveAccountDialog({
+  account,
+  pending,
+  error,
+  onClose,
+  onConfirm,
+  onRescan,
+}: {
+  account: StorageAccountSummary | null
+  pending: boolean
+  error: Error | null
+  onClose: () => void
+  onConfirm: (accountId: string) => void
+  onRescan: () => void
+}) {
+  const query = useQuery({
+    queryKey: ['accounts', account?.id, 'removal-impact'],
+    queryFn: () => fetchAccountRemovalImpact(account?.id ?? ''),
+    enabled: account !== null,
+    staleTime: 0,
+    gcTime: 0,
+  })
+  const impact = query.data
+  const failure = error ?? query.error
+
+  return (
+    <Dialog
+      open={account !== null}
+      onClose={onClose}
+      title={`删除「${account?.display_name ?? ''}」？`}
+      footer={
+        <>
+          <Button variant="tonal" className="mr-auto" onClick={onRescan}>
+            重新扫码
+          </Button>
+          <Button onClick={onClose}>取消</Button>
+          <Button variant="danger" disabled={!impact || pending} onClick={() => account && onConfirm(account.id)}>
+            {pending ? '删除中…' : '删除'}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-2 text-xs leading-relaxed">
+        {impact?.handed_over ? (
+          <p>同一 115 号还有别的登录端，影片和默认目录会转给它，不受影响。</p>
+        ) : impact ? (
+          <>
+            {impact.titles > 0 && (
+              <p style={{ color: 'var(--mrd-danger)' }}>
+                {impact.titles} 部作品的文件在这个账号里，删除后无法播放。要恢复，得重新添加账号并重新扫描媒体库。
+              </p>
+            )}
+            {impact.holds_workspace && <p>默认目录属于这个账号。重新添加同一个 115 号会自动接上，换别的号要重新选择。</p>}
+          </>
+        ) : null}
+        {!impact?.handed_over && <p>登录失效或提示风险时不用删除，用同一个登录端重新扫码就会更新这个账号。</p>}
+        {failure && <p style={{ color: 'var(--mrd-danger)' }}>{errorText(failure, '操作失败')}</p>}
+      </div>
+    </Dialog>
   )
 }

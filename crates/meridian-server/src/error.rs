@@ -271,7 +271,9 @@ impl ApiError {
             MediaError::MetadataNotFound(_) | MediaError::ImageStore(_) => {
                 Self::not_found(err.to_string(), request_id)
             }
-            MediaError::SafetyBlocked(_) | MediaError::NoTargetFolder(_) => {
+            MediaError::SafetyBlocked(_)
+            | MediaError::NoTargetFolder(_)
+            | MediaError::WorkspaceAccountRemoved(_) => {
                 Self::conflict("MEDIA_SAFETY_BLOCKED", err.to_string(), request_id)
             }
             MediaError::FfprobeNotFound => Self::new(

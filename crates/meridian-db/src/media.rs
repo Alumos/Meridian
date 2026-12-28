@@ -1171,6 +1171,27 @@ impl MediaRepo {
         Ok(())
     }
 
+    /// Points a file that lost its drive node at `node_id`. A `.strm` beside it stays its path.
+    pub async fn relink_media_file_tx(
+        tx: &mut Transaction<'_, Postgres>,
+        media_file_id: Uuid,
+        node_id: Uuid,
+        drive_path: &str,
+    ) -> Result<(), DbError> {
+        sqlx::query(
+            "UPDATE media_files SET storage_node_id = $2, updated_at = now(), \
+                 local_or_strm_path = CASE WHEN local_or_strm_path LIKE '115://%' \
+                     THEN $3 ELSE local_or_strm_path END \
+             WHERE id = $1",
+        )
+        .bind(media_file_id)
+        .bind(node_id)
+        .bind(drive_path)
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
+
     /// Lets every viewer of `from` go on where they were in `to`, the version replacing it.
     pub async fn carry_progress_tx(
         tx: &mut Transaction<'_, Postgres>,

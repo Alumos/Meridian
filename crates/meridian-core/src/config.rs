@@ -127,6 +127,10 @@ pub fn normalize_strm_base_url(raw: &str) -> Result<String, &'static str> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CloudWorkspaceConfig {
     pub account_id: Option<Uuid>,
+    /// 115 user id of `account_id`, kept once that account is removed so that adding the same
+    /// user again takes these folders back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_uid: Option<String>,
     pub pending_cid: Option<String>,
     pub pending_path: Option<String>,
     pub library_root_cid: Option<String>,
@@ -145,6 +149,7 @@ impl Default for CloudWorkspaceConfig {
     fn default() -> Self {
         Self {
             account_id: None,
+            account_uid: None,
             pending_cid: None,
             pending_path: None,
             library_root_cid: None,

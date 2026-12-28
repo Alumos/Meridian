@@ -589,6 +589,17 @@ export function create115Account(payload: { account_role: string; p115: P115Acco
   return postJson<StorageAccountSummary>('/api/v1/accounts/115', payload)
 }
 
+export interface AccountRemovalImpact {
+  /** Another login of the same 115 user takes everything over. */
+  handed_over: boolean
+  titles: number
+  holds_workspace: boolean
+}
+
+export function fetchAccountRemovalImpact(accountId: string) {
+  return request<AccountRemovalImpact>(`/api/v1/accounts/${accountId}/removal-impact`)
+}
+
 export function deleteAccount(accountId: string) {
   return del<{ deleted: boolean }>(`/api/v1/accounts/${accountId}`)
 }
@@ -1599,6 +1610,8 @@ export function updateReplaceSettings(settings: ReplaceSettings) {
 
 export interface CloudWorkspaceConfig {
   account_id: string | null
+  /** 115 user id of `account_id` once that account was removed. */
+  account_uid?: string | null
   pending_cid: string | null
   pending_path: string | null
   library_root_cid: string | null

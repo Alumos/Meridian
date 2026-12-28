@@ -23,6 +23,7 @@ use time::format_description::well_known::Rfc3339;
 use tokio::sync::{broadcast, watch};
 use uuid::Uuid;
 
+use crate::requests::season_name;
 use crate::routes::emby::language_label;
 use crate::state::AppState;
 use crate::telegram::render::human_size;
@@ -152,7 +153,7 @@ pub async fn deliver_all(
     out
 }
 
-fn poster_url(path: Option<&str>) -> Option<String> {
+pub(crate) fn poster_url(path: Option<&str>) -> Option<String> {
     let path = path?.trim();
     if path.starts_with("http://") || path.starts_with("https://") {
         Some(path.to_owned())
@@ -463,6 +464,7 @@ pub fn indexed_notification(card: MediaCard) -> Notification {
         level: "info".to_owned(),
         card: Some(card),
         digest: Vec::new(),
+        requests: Vec::new(),
     }
 }
 
@@ -532,6 +534,7 @@ fn indexed_notifications(rows: &[IndexedCardRow]) -> Vec<Notification> {
             .take(INDEXED_MAX_DIGEST)
             .map(media_card)
             .collect(),
+        requests: Vec::new(),
     }]
 }
 
@@ -550,27 +553,52 @@ async fn workflow_failed(state: &AppState, data: &Value) -> Option<Notification>
         topic: "workflow.failed".to_owned(),
         title: format!("工作流「{}」运行失败", wf.name),
         body: run.summary.unwrap_or_default(),
-        poster_url: None,
         level: "warning".to_owned(),
-        card: None,
-        digest: Vec::new(),
+        ..Notification::default()
     })
 }
 
 fn request_created(data: &Value) -> Option<Notification> {
-    let title = data.get("title")?.as_str()?;
-    let who = data
-        .get("requester")
-        .and_then(Value::as_str)
-        .unwrap_or("家人");
+    let text = |key: &str| data.get(key).and_then(Value::as_str);
+    let title = text("title")?;
+    let seasons: Vec<i32> = data
+        .get("seasons")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|s| i32::try_from(s.as_i64()?).ok())
+        .collect();
+    let requests = data
+        .get("request_ids")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, id)| {
+            let season = seasons.get(i).copied();
+            let name = season.map(season_name).unwrap_or_default();
+            Some((Uuid::try_parse(id.as_str()?).ok()?, name))
+        })
+        .collect();
+    let mut body = format!("《{title}》");
+    if let Some(year) = data.get("year").and_then(Value::as_i64) {
+        let _ = write!(body, "({year})");
+    }
+    if !seasons.is_empty() {
+        let names: Vec<String> = seasons.into_iter().map(season_name).collect();
+        let _ = write!(body, " {}", names.join("、"));
+    }
+    if let Some(note) = text("note") {
+        let _ = write!(body, "\n{note}");
+    }
     Some(Notification {
         topic: "request.created".to_owned(),
-        title: "新的求片".to_owned(),
-        body: format!("{who} 想看《{title}》"),
-        poster_url: None,
+        title: format!("{} 求片", text("requester").unwrap_or("家人")),
+        body,
+        poster_url: poster_url(text("poster_path")),
         level: "info".to_owned(),
-        card: None,
-        digest: Vec::new(),
+        requests,
+        ..Notification::default()
     })
 }
 
@@ -632,6 +660,20 @@ pub fn spawn_notification_dispatcher(state: AppState, mut shutdown_rx: watch::Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_request_names_who_wants_what() {
+        let id = Uuid::now_v7();
+        let msg = request_created(&json!({
+            "request_ids": [id, Uuid::now_v7()], "requester": "小明", "title": "沙丘：预言",
+            "year": 2024, "seasons": [1, 0], "note": "要国语", "poster_path": "/p.jpg"
+        }))
+        .unwrap();
+        assert_eq!(msg.title, "小明 求片");
+        assert_eq!(msg.body, "《沙丘：预言》(2024) 第 1 季、特别篇\n要国语");
+        assert_eq!(msg.requests[0], (id, "第 1 季".to_owned()));
+        assert_eq!(msg.requests.len(), 2);
+    }
 
     #[test]
     fn one_season_lists_episode_ranges() {

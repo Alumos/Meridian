@@ -115,6 +115,8 @@ pub struct UpgradeOffer {
     /// Episodes it has a better version of.
     pub better_episodes: Vec<i32>,
     pub cost: u32,
+    /// What the channel calls the points.
+    pub unit: String,
 }
 
 /// What a check of one work, or one season of it, found.
@@ -291,6 +293,7 @@ fn offer_of(w: &Wanted, channels: &Channels, p: Pick) -> UpgradeOffer {
         new_episodes: new,
         better_episodes: better,
         cost: p.cost,
+        unit: p.unit,
     }
 }
 
@@ -376,7 +379,10 @@ pub async fn take(state: &AppState, item_id: Uuid, req: TakeUpgradeRequest) -> R
     let channel = &pick.search_instance.instance_slug;
     let mut budget = Budget::agreed(channel, req.cost);
     if !budget.take(channel, pick.cost) {
-        return Err(format!("价格已变为 {} 积分，请重新检查", pick.cost));
+        return Err(format!(
+            "价格已变为 {} {}，请重新检查",
+            pick.cost, pick.unit
+        ));
     }
     match submit_pick(state, &routes, &w, &pick, &mut budget).await? {
         Submitted::Yes => {

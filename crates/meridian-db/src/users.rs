@@ -12,7 +12,7 @@ macro_rules! user_cols {
     () => {
         "id, username, password_hash, role, allowed_library_ids, \
          max_content_rating, max_concurrent_streams, personal_p115_acct_id, \
-         playback_account_policy, disabled, created_at, updated_at"
+         playback_account_policy, can_request, disabled, created_at, updated_at"
     };
 }
 
@@ -28,6 +28,8 @@ pub struct UserRecord {
     pub max_concurrent_streams: i32,
     pub personal_p115_acct_id: Option<Uuid>,
     pub playback_account_policy: String,
+    /// May browse the discovery page and request titles; administrators always may.
+    pub can_request: bool,
     pub disabled: bool,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
@@ -55,6 +57,7 @@ impl UserRecord {
             max_concurrent_streams: self.max_concurrent_streams,
             personal_p115_acct_id: self.personal_p115_acct_id,
             playback_account_policy: self.playback_account_policy.clone(),
+            can_request: self.can_request,
             disabled: self.disabled,
             created_at: self.created_at,
         }
@@ -73,6 +76,8 @@ pub struct UserPublic {
     pub max_concurrent_streams: i32,
     pub personal_p115_acct_id: Option<Uuid>,
     pub playback_account_policy: String,
+    /// May browse the discovery page and request titles; administrators always may.
+    pub can_request: bool,
     pub disabled: bool,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -89,6 +94,7 @@ pub struct NewUserParams<'a> {
     pub max_concurrent_streams: i32,
     pub personal_p115_acct_id: Option<Uuid>,
     pub playback_account_policy: &'a str,
+    pub can_request: bool,
 }
 
 /// Partial update parameters for editing a user's permissions, quota, or password.
@@ -100,6 +106,7 @@ pub struct UpdateUserParams {
     pub max_concurrent_streams: Option<i32>,
     pub personal_p115_acct_id: Option<Option<Uuid>>,
     pub playback_account_policy: Option<String>,
+    pub can_request: Option<bool>,
     pub disabled: Option<bool>,
     pub password_hash: Option<String>,
 }
@@ -185,8 +192,8 @@ impl UserRepo {
             "INSERT INTO users ( \
                  id, username, password_hash, role, allowed_library_ids, \
                  max_content_rating, max_concurrent_streams, \
-                 personal_p115_acct_id, playback_account_policy \
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ",
+                 personal_p115_acct_id, playback_account_policy, can_request \
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ",
             user_cols!()
         ))
         .bind(user_id)
@@ -198,6 +205,7 @@ impl UserRepo {
         .bind(params.max_concurrent_streams)
         .bind(params.personal_p115_acct_id)
         .bind(params.playback_account_policy)
+        .bind(params.can_request)
         .fetch_one(&mut **tx)
         .await
         .map_err(|err| map_user_write_error(err, params.username))?;
@@ -230,6 +238,7 @@ impl UserRepo {
         let next_policy = params
             .playback_account_policy
             .unwrap_or(existing.playback_account_policy);
+        let next_can_request = params.can_request.unwrap_or(existing.can_request);
         let next_disabled = params.disabled.unwrap_or(existing.disabled);
         let next_hash = params.password_hash.unwrap_or(existing.password_hash);
 
@@ -243,6 +252,7 @@ impl UserRepo {
                  playback_account_policy = $7, \
                  disabled = $8, \
                  password_hash = $9, \
+                 can_request = $10, \
                  updated_at = now() \
              WHERE id = $1 RETURNING ",
             user_cols!()
@@ -256,6 +266,7 @@ impl UserRepo {
         .bind(&next_policy)
         .bind(next_disabled)
         .bind(&next_hash)
+        .bind(next_can_request)
         .fetch_optional(pool)
         .await
         .map_err(|err| map_user_write_error(err, &existing.username))?;

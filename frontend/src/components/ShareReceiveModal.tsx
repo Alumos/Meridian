@@ -16,6 +16,8 @@ import {
   listShare,
   precheckReleases,
   receiveShare,
+  sendRequestLink,
+  type MediaRequest,
   type PrecheckResult,
   type ShareEntry,
   type ShareListPage,
@@ -46,6 +48,7 @@ export function ShareReceiveModal({
   accountId,
   currentDir,
   initialLink,
+  request,
   onClose,
   onReceived,
 }: {
@@ -53,6 +56,8 @@ export function ShareReceiveModal({
   currentDir: Target
   /** Opened right away, e.g. a share found by resource search. */
   initialLink?: string
+  /** Taken for this media request: identified as its title, in a folder of its own. */
+  request?: MediaRequest
   onClose: () => void
   onReceived: () => void
 }) {
@@ -67,7 +72,7 @@ export function ShareReceiveModal({
   const [organizeAfter, setOrganizeAfter] = useState(true)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [done, setDone] = useState<{ count: number; organizing: boolean; ingest?: boolean; wholeDir?: boolean; saved?: boolean } | null>(null)
+  const [done, setDone] = useState<{ count: number; organizing: boolean; ingest?: boolean; wholeDir?: boolean; saved?: boolean; activity?: string | null } | null>(null)
 
   const accountsQuery = useQuery({ queryKey: ['accounts', 'list'], queryFn: fetchAccounts })
   const onDrive = isPluginDrive(accountsQuery.data?.find((a) => a.id === accountId))
@@ -198,19 +203,35 @@ export function ShareReceiveModal({
     })
   }
 
+  /** Sends what was chosen in one folder of the share, or all of the folder, for the request. */
+  async function sendForRequest(r: MediaRequest, direct: boolean, at: Crumb, fileIds: string[]) {
+    const { activity } = await sendRequestLink(r.id, {
+      link: share!.link,
+      receive_code: share!.receiveCode,
+      direct,
+      cid: at.cid,
+      dir_name: at.cid === '0' ? undefined : at.name,
+      file_ids: fileIds,
+    })
+    return activity
+  }
+
   const receiveMutation = useMutation({
-    mutationFn: () =>
-      receiveShare({
+    mutationFn: async () => {
+      if (request) return { activity: await sendForRequest(request, false, crumbs[0], [...selected.keys()]) }
+      const res = await receiveShare({
         account_id: accountId,
         link: share!.link,
         receive_code: share!.receiveCode,
         file_ids: [...selected.keys()],
         target_cid: effectiveTarget.cid,
         organize_after: organizeAfter && !targetIsRoot,
-      }),
+      })
+      return { count: res.received, organizing: res.organize_task !== null }
+    },
     onMutate: () => setError(null),
     onSuccess: (res) => {
-      setDone({ count: res.received, organizing: res.organize_task !== null })
+      setDone({ count: selected.size, organizing: false, ...res })
       onReceived()
     },
     onError: (err) => setError(errorText(err, '转存失败')),
@@ -218,6 +239,10 @@ export function ShareReceiveModal({
 
   const ingestMutation = useMutation({
     mutationFn: async () => {
+      if (request && selected.size === 0) {
+        const activity = await sendForRequest(request, true, here, [])
+        return { count: 0, activity }
+      }
       if (selected.size === 0) {
         const { saved } = await ingestShare({
           account_id: accountId,
@@ -235,6 +260,11 @@ export function ShareReceiveModal({
         group.ids.push(id)
         groups.set(at.cid, group)
       }
+      if (request) {
+        let activity: string | null = null
+        for (const { at, ids } of groups.values()) activity = await sendForRequest(request, true, at, ids)
+        return { count: selected.size, activity }
+      }
       let saved = false
       for (const { at, ids } of groups.values()) {
         const res = await ingestShare({
@@ -251,7 +281,7 @@ export function ShareReceiveModal({
     },
     onMutate: () => setError(null),
     onSuccess: (result) => {
-      setDone({ ...result, organizing: true, ingest: !result.saved })
+      setDone('saved' in result ? { ...result, organizing: true, ingest: !result.saved } : { ...result, organizing: false })
       onReceived()
     },
     onError: (err) => setError(errorText(err, '直连入库失败')),
@@ -292,6 +322,7 @@ export function ShareReceiveModal({
         share && !done ? (
           <div className="w-full space-y-3">
             {error && <ErrorLine text={error} />}
+            {request ? null : (
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
               <button
                 type="button"
@@ -316,6 +347,7 @@ export function ShareReceiveModal({
                 />
               </label>
             </div>
+            )}
             {directIngestEnabled && hasMore && selected.size > 0 && (
               <p className="text-xs" style={{ color: 'var(--mrd-text-secondary)' }}>
                 直连入库已选只处理勾选项；取消勾选即可入库整个当前目录，无需逐页加载。
@@ -361,7 +393,9 @@ export function ShareReceiveModal({
             <CheckIcon size={22} />
           </div>
           <p className="text-sm font-semibold">
-            {done.ingest
+            {done.activity
+              ? done.activity
+              : done.ingest
               ? done.wholeDir ? '已提交整个目录的直连入库任务' : `已提交 ${done.count} 项直连入库任务`
               : done.saved
                 ? `分享不是长期有效，已转存 ${done.count} 项到待整理目录`

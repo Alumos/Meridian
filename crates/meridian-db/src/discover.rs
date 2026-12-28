@@ -1,4 +1,4 @@
-//! Typed `PostgreSQL` repository for media subscriptions and family media requests (`FR-04`).
+//! Typed `PostgreSQL` repository for media subscriptions (`FR-04`).
 
 use std::collections::HashMap;
 
@@ -53,42 +53,7 @@ pub struct NewSubscriptionParams<'a> {
     pub missing_episodes: &'a [i32],
 }
 
-/// Database projection of a `media_requests` row joined with requester username.
-#[derive(Debug, Clone, FromRow, Serialize)]
-pub struct MediaRequestRecord {
-    pub id: Uuid,
-    pub requester_id: Uuid,
-    pub requester_username: String,
-    pub media_source: String,
-    pub media_external_id: String,
-    pub media_kind: String,
-    pub title: String,
-    pub release_year: Option<i16>,
-    pub poster_path: Option<String>,
-    pub note: Option<String>,
-    pub status: String,
-    pub reviewer_id: Option<Uuid>,
-    pub subscription_id: Option<Uuid>,
-    #[serde(with = "time::serde::rfc3339")]
-    pub created_at: OffsetDateTime,
-    #[serde(with = "time::serde::rfc3339")]
-    pub updated_at: OffsetDateTime,
-}
-
-/// Parameters for inserting a family media request.
-#[derive(Debug, Clone)]
-pub struct NewMediaRequestParams<'a> {
-    pub requester_id: Uuid,
-    pub media_source: &'a str,
-    pub media_external_id: &'a str,
-    pub media_kind: &'a str,
-    pub title: &'a str,
-    pub release_year: Option<i16>,
-    pub poster_path: Option<&'a str>,
-    pub note: Option<&'a str>,
-}
-
-/// Repository for `subscriptions`, `media_requests`, and library cross-reference lookups.
+/// Repository for `subscriptions` and library cross-reference lookups.
 pub struct DiscoverRepo;
 
 macro_rules! subscription_cols {
@@ -101,18 +66,19 @@ macro_rules! subscription_cols {
 }
 
 impl DiscoverRepo {
-    /// Maps `(media_external_id, media_kind)` -> `media_items.id` for items already in local libraries.
+    /// Maps `(media_external_id, media_kind)` to the id and the library of works already in
+    /// local libraries.
     pub async fn find_indexed_external_ids(
         pool: &PgPool,
         source: &str,
         external_ids: &[String],
-    ) -> Result<HashMap<(String, String), Uuid>, DbError> {
+    ) -> Result<HashMap<(String, String), (Uuid, Uuid)>, DbError> {
         if external_ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows = sqlx::query_as::<_, (String, String, Uuid)>(
+        let rows = sqlx::query_as::<_, (String, String, Uuid, Uuid)>(
             r"
-            SELECT media_external_id, media_kind, id
+            SELECT media_external_id, media_kind, id, library_id
             FROM media_items
             WHERE media_source = $1
               AND media_external_id = ANY($2)
@@ -125,7 +91,7 @@ impl DiscoverRepo {
 
         Ok(rows
             .into_iter()
-            .map(|(ext_id, kind, id)| ((ext_id, kind), id))
+            .map(|(ext_id, kind, id, library)| ((ext_id, kind), (id, library)))
             .collect())
     }
 
@@ -234,7 +200,6 @@ impl DiscoverRepo {
              WHERE media_source = $1 \
                AND media_external_id = $2 \
                AND media_kind = $3 \
-               AND state <> 'rejected' \
                AND ($4::int IS NULL AND target_season IS NULL OR target_season = $4) \
              ORDER BY created_at DESC LIMIT 1"
         ))
@@ -313,24 +278,9 @@ impl DiscoverRepo {
         Ok(())
     }
 
-    /// Removes a subscription that has everything it asked for. Its download records stay, and
-    /// the requests that led to it count as fulfilled: returns their `(id, requester)`.
-    pub async fn finish_subscription(
-        pool: &PgPool,
-        id: Uuid,
-    ) -> Result<Vec<(Uuid, Uuid)>, DbError> {
+    /// Removes a subscription that has everything it asked for. Its download records stay.
+    pub async fn finish_subscription(pool: &PgPool, id: Uuid) -> Result<(), DbError> {
         let mut tx = pool.begin().await?;
-        let requests = sqlx::query_as(
-            r"
-            UPDATE media_requests
-            SET status = 'fulfilled', subscription_id = NULL, updated_at = now()
-            WHERE subscription_id = $1
-            RETURNING id, requester_id
-            ",
-        )
-        .bind(id)
-        .fetch_all(&mut *tx)
-        .await?;
         sqlx::query("UPDATE acquisitions SET subscription_id = NULL WHERE subscription_id = $1")
             .bind(id)
             .execute(&mut *tx)
@@ -340,16 +290,30 @@ impl DiscoverRepo {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        Ok(requests)
+        Ok(())
     }
 
-    /// Deletes a subscription by ID.
-    pub async fn delete_subscription(pool: &PgPool, id: Uuid) -> Result<bool, DbError> {
+    /// Cancels a subscription. The requests it was fetching for need a decision again: returns
+    /// their `(id, requester)`, or `None` when there is no such subscription.
+    pub async fn delete_subscription(
+        pool: &PgPool,
+        id: Uuid,
+    ) -> Result<Option<Vec<(Uuid, Uuid)>>, DbError> {
+        let mut tx = pool.begin().await?;
+        let requests = sqlx::query_as(
+            "UPDATE media_requests
+             SET status = 'pending', subscription_id = NULL, activity = NULL, updated_at = now()
+             WHERE subscription_id = $1 AND status = 'approved' RETURNING id, requester_id",
+        )
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await?;
         let res = sqlx::query("DELETE FROM subscriptions WHERE id = $1")
             .bind(id)
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
-        Ok(res.rows_affected() > 0)
+        tx.commit().await?;
+        Ok((res.rows_affected() > 0).then_some(requests))
     }
 
     /// Every subscription, optionally in one state, newest first; for jobs that must see all.
@@ -370,7 +334,7 @@ impl DiscoverRepo {
         .await?)
     }
 
-    /// `(external id, subscription id)` of live (not rejected) subscriptions to the given
+    /// `(external id, subscription id)` of the subscriptions to the given
     /// titles, newest first.
     pub async fn subscription_ids_by_external(
         pool: &PgPool,
@@ -379,28 +343,9 @@ impl DiscoverRepo {
     ) -> Result<Vec<(String, Uuid)>, DbError> {
         Ok(sqlx::query_as(
             "SELECT media_external_id, id FROM subscriptions
-             WHERE media_source = $1 AND media_external_id = ANY($2) AND state <> 'rejected'
+             WHERE media_source = $1 AND media_external_id = ANY($2)
              ORDER BY updated_at DESC, id DESC",
         )
-        .bind(media_source)
-        .bind(external_ids)
-        .fetch_all(pool)
-        .await?)
-    }
-
-    /// External ids among the given titles that the user has requested (not rejected).
-    pub async fn requested_external_ids(
-        pool: &PgPool,
-        requester_id: Uuid,
-        media_source: &str,
-        external_ids: &[String],
-    ) -> Result<Vec<String>, DbError> {
-        Ok(sqlx::query_scalar(
-            "SELECT DISTINCT media_external_id FROM media_requests
-             WHERE requester_id = $1 AND media_source = $2
-               AND media_external_id = ANY($3) AND status <> 'rejected'",
-        )
-        .bind(requester_id)
         .bind(media_source)
         .bind(external_ids)
         .fetch_all(pool)
@@ -412,140 +357,5 @@ impl DiscoverRepo {
         Ok(sqlx::query_scalar("SELECT COUNT(*) FROM subscriptions")
             .fetch_one(pool)
             .await?)
-    }
-
-    /// `(requests, pending requests)`, optionally of one requester.
-    pub async fn count_requests(
-        pool: &PgPool,
-        requester_filter: Option<Uuid>,
-    ) -> Result<(i64, i64), DbError> {
-        Ok(sqlx::query_as(
-            "SELECT COUNT(*), COUNT(*) FILTER (WHERE status = 'pending') FROM media_requests
-             WHERE ($1::uuid IS NULL OR requester_id = $1)",
-        )
-        .bind(requester_filter)
-        .fetch_one(pool)
-        .await?)
-    }
-
-    /// Lists family media requests filtered optionally by requester and status.
-    pub async fn list_requests(
-        pool: &PgPool,
-        requester_filter: Option<Uuid>,
-        status_filter: Option<&str>,
-        offset: i64,
-        limit: i64,
-    ) -> Result<Vec<MediaRequestRecord>, DbError> {
-        let safe_limit = limit.clamp(1, 200);
-        let clean_status = status_filter.map(str::trim).filter(|s| !s.is_empty());
-        let rows = sqlx::query_as::<_, MediaRequestRecord>(
-            r"
-            SELECT r.id, r.requester_id, u.username AS requester_username,
-                   r.media_source, r.media_external_id, r.media_kind,
-                   r.title, r.release_year, r.poster_path, r.note,
-                   r.status, r.reviewer_id, r.subscription_id,
-                   r.created_at, r.updated_at
-            FROM media_requests r
-            INNER JOIN users u ON u.id = r.requester_id
-            WHERE ($1::uuid IS NULL OR r.requester_id = $1)
-              AND ($2::text IS NULL OR r.status = $2)
-            ORDER BY r.created_at DESC, r.id DESC
-            LIMIT $3 OFFSET $4
-            ",
-        )
-        .bind(requester_filter)
-        .bind(clean_status)
-        .bind(safe_limit)
-        .bind(offset.max(0))
-        .fetch_all(pool)
-        .await?;
-        Ok(rows)
-    }
-
-    /// Inserts a new pending family media request.
-    pub async fn create_request(
-        pool: &PgPool,
-        params: NewMediaRequestParams<'_>,
-    ) -> Result<MediaRequestRecord, DbError> {
-        let id = Uuid::now_v7();
-        sqlx::query(
-            r"
-            INSERT INTO media_requests (
-                id, requester_id, media_source, media_external_id, media_kind,
-                title, release_year, poster_path, note, status
-            )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending')
-            ",
-        )
-        .bind(id)
-        .bind(params.requester_id)
-        .bind(params.media_source)
-        .bind(params.media_external_id)
-        .bind(params.media_kind)
-        .bind(params.title)
-        .bind(params.release_year)
-        .bind(params.poster_path)
-        .bind(params.note)
-        .execute(pool)
-        .await?;
-
-        Self::find_request_by_id(pool, id)
-            .await?
-            .ok_or_else(|| DbError::NotFound("刚创建的求片记录未能读取".to_owned()))
-    }
-
-    /// Fetches a single request by ID.
-    pub async fn find_request_by_id(
-        pool: &PgPool,
-        id: Uuid,
-    ) -> Result<Option<MediaRequestRecord>, DbError> {
-        let row = sqlx::query_as::<_, MediaRequestRecord>(
-            r"
-            SELECT r.id, r.requester_id, u.username AS requester_username,
-                   r.media_source, r.media_external_id, r.media_kind,
-                   r.title, r.release_year, r.poster_path, r.note,
-                   r.status, r.reviewer_id, r.subscription_id,
-                   r.created_at, r.updated_at
-            FROM media_requests r
-            INNER JOIN users u ON u.id = r.requester_id
-            WHERE r.id = $1
-            ",
-        )
-        .bind(id)
-        .fetch_optional(pool)
-        .await?;
-        Ok(row)
-    }
-
-    /// Approves or rejects a media request and links an optional created `subscription_id`.
-    pub async fn review_request(
-        pool: &PgPool,
-        id: Uuid,
-        reviewer_id: Uuid,
-        status: &str,
-        subscription_id: Option<Uuid>,
-    ) -> Result<Option<MediaRequestRecord>, DbError> {
-        let updated = sqlx::query_scalar::<_, Option<Uuid>>(
-            r"
-            UPDATE media_requests
-            SET status = $2,
-                reviewer_id = $3,
-                subscription_id = COALESCE($4, subscription_id),
-                updated_at = now()
-            WHERE id = $1
-            RETURNING id
-            ",
-        )
-        .bind(id)
-        .bind(status)
-        .bind(reviewer_id)
-        .bind(subscription_id)
-        .fetch_optional(pool)
-        .await?;
-
-        if updated.is_none() {
-            return Ok(None);
-        }
-        Self::find_request_by_id(pool, id).await
     }
 }

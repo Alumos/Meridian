@@ -153,7 +153,7 @@ impl SeriesProgressRepo {
             SELECT id, target_season, state
             FROM subscriptions
             WHERE media_source = 'tmdb' AND media_external_id = $1::text
-              AND media_kind = $2 AND target_season IS NOT NULL AND state <> 'rejected'
+              AND media_kind = $2 AND target_season IS NOT NULL
             ORDER BY created_at DESC
             ",
         )

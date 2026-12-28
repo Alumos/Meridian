@@ -471,6 +471,7 @@ function LimitsForm({
 }
 
 const QUICK: { label: string; text: string; ai?: boolean }[] = [
+  { label: '处理求片', text: '/requests' },
   { label: '最近入库', text: '/recent' },
   { label: '下载任务', text: '/tasks' },
   { label: '排查日志', text: '帮我看看最近的日志和失败任务，有没有需要处理的问题？', ai: true },

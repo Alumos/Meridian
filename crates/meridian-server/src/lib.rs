@@ -33,6 +33,7 @@ pub mod probe_service;
 pub mod rapid_ingest;
 pub mod ratings;
 mod read_ahead;
+pub mod requests;
 pub mod resource_search;
 pub mod response;
 pub mod routes;
@@ -688,15 +689,34 @@ fn ecosystem_routes() -> Router<AppState> {
             "/acquisitions/delete",
             post(routes::acquisitions::delete_acquisitions),
         )
+        .merge(request_routes())
+        .merge(plugin_routes())
+}
+
+fn request_routes() -> Router<AppState> {
+    Router::new()
         .route(
             "/requests",
-            get(routes::discover::list_media_requests).post(routes::discover::create_media_request),
+            get(routes::requests::list_requests).post(routes::requests::create_request),
         )
         .route(
-            "/requests/{id}/review",
-            post(routes::discover::review_media_request),
+            "/requests/seasons/{tmdb_id}",
+            get(routes::requests::list_seasons),
         )
-        .merge(plugin_routes())
+        .route("/requests/link-source", post(routes::requests::link_source))
+        .route(
+            "/requests/{id}",
+            patch(routes::requests::edit_request).delete(routes::requests::delete_request),
+        )
+        .route(
+            "/requests/{id}/approve",
+            post(routes::requests::approve_request),
+        )
+        .route(
+            "/requests/{id}/status",
+            post(routes::requests::decide_request),
+        )
+        .route("/requests/{id}/link", post(routes::requests::link_request))
 }
 
 fn plugin_routes() -> Router<AppState> {

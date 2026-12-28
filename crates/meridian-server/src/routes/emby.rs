@@ -1068,6 +1068,7 @@ async fn authenticate_by_name(
         max_concurrent_streams: user.max_concurrent_streams,
         personal_p115_acct_id: user.personal_p115_acct_id,
         playback_account_policy: user.playback_account_policy.clone(),
+        can_request: user.can_request,
         expires_at: Some(expires_at),
     };
     state.session_cache.insert(token_hash, cached.clone()).await;

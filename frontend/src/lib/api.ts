@@ -141,6 +141,8 @@ export interface SessionUserInfo {
   max_concurrent_streams: number
   personal_p115_acct_id?: string | null
   playback_account_policy?: 'prefer' | 'strict' | string
+  /** May browse the discovery page and request titles; administrators always may. */
+  can_request: boolean
 }
 
 interface LoginResponse {
@@ -1753,6 +1755,7 @@ export interface FoundRelease extends ResourceCandidate {
 interface ResourceSourceResults {
   instance_id: string
   name: string
+  unit: string
   releases: FoundRelease[]
   error: string | null
 }
@@ -1785,7 +1788,8 @@ export interface TakeResourceRequest {
   instance_id: string
   candidate: ResourceCandidate
   season?: number | null
-  media?: { kind: string; tmdb_id: number }
+  /** `request` is the media request it is taken for. */
+  media?: { kind: string; tmdb_id: number; request?: string }
   selected_files?: string[]
 }
 
@@ -1795,6 +1799,7 @@ export function searchResources(payload: {
   title: string
   original_title: string | null
   year: number | null
+  season?: number | null
   instance_id: string
 }) {
   return postJson<ResourceSourceResults[]>('/api/v1/discover/resources/search', payload)
@@ -2496,6 +2501,7 @@ interface CreateUserRequest {
   max_concurrent_streams: number
   personal_p115_acct_id?: string | null
   playback_account_policy: PlaybackAccountPolicy
+  can_request: boolean
 }
 
 interface UpdateUserRequest {
@@ -2505,6 +2511,7 @@ interface UpdateUserRequest {
   max_concurrent_streams?: number
   personal_p115_acct_id?: string | null
   playback_account_policy?: PlaybackAccountPolicy
+  can_request?: boolean
   disabled?: boolean
   new_password?: string
 }
@@ -2627,6 +2634,7 @@ interface ServerEventHandlers {
   onOrganizeUpdated?: () => void
   onAcquisitionUpdated?: () => void
   onSubscriptionUpdated?: () => void
+  onRequestUpdated?: () => void
   onUserUpdated?: () => void
   onThemeUpdated?: () => void
   onBadgesUpdated?: () => void
@@ -2688,6 +2696,9 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
   })
   source.addEventListener('acquisition.updated', () => handlers.onAcquisitionUpdated?.())
   source.addEventListener('subscription.updated', () => handlers.onSubscriptionUpdated?.())
+  for (const event of ['request.created', 'request.updated']) {
+    source.addEventListener(event, () => handlers.onRequestUpdated?.())
+  }
 
   source.addEventListener('theme.updated', () => handlers.onThemeUpdated?.())
   source.addEventListener('badges.updated', () => handlers.onBadgesUpdated?.())
@@ -2843,7 +2854,7 @@ export function stopAssistantTurn(id: string) {
   return postJson<{ stopped: boolean }>(`/api/v1/assistant/sessions/${id}/stop`)
 }
 
-// ---------- Discovery, Subscriptions, Family Requests & Plugin Center ----------
+// ---------- Discovery, Subscriptions, Media Requests & Plugin Center ----------
 
 export interface DiscoverChartItem {
   tmdb_id: number
@@ -2866,7 +2877,9 @@ export interface DiscoverChartItem {
   media_item_id: string | null
   subscribed: boolean
   subscription_id: string | null
+  /** The viewer has an open request for it, and for which seasons. */
   requested: boolean
+  requested_seasons: number[]
 }
 
 interface DiscoverChartsResponse {
@@ -2916,7 +2929,10 @@ export interface SubscriptionRecord {
   updated_at: string
 }
 
-export interface MediaRequestRecord {
+export type RequestStatus = 'pending' | 'approved' | 'rejected' | 'fulfilled'
+
+/** A request for a film or one season. What fetches it is only told to administrators. */
+export interface MediaRequest {
   id: string
   requester_id: string
   requester_username: string
@@ -2924,12 +2940,20 @@ export interface MediaRequestRecord {
   media_external_id: string
   media_kind: string
   title: string
+  original_title: string | null
   release_year: number | null
-  poster_path: string | null
+  poster_url: string | null
+  /** `null` for a film. */
+  season: number | null
   note: string | null
-  status: 'pending' | 'approved' | 'rejected' | 'fulfilled'
-  reviewer_id: string | null
+  reply: string | null
+  status: RequestStatus
+  activity: string | null
   subscription_id: string | null
+  search_note: string | null
+  media_item_id: string | null
+  /** On the whole title, by channel. */
+  spent: { channel: string; unit: string; points: number }[]
   created_at: string
   updated_at: string
 }
@@ -2962,11 +2986,9 @@ export function fetchDiscoverCharts(params: DiscoverChartsParams) {
   )
 }
 
-/** A page of a list; `pending` only comes with family requests. */
 interface PagedList<T> {
   items: T[]
   total: number
-  pending?: number
   page: number
   page_size: number
 }
@@ -3058,6 +3080,8 @@ export interface ChannelConfig {
   per_day: number
   /** On one film or series altogether; `null` is unlimited. */
   per_title: number | null
+  /** What the site calls its points. */
+  unit: string
 }
 
 export interface ResourceChannel extends ChannelConfig {
@@ -3085,6 +3109,7 @@ export interface UpgradeOffer {
   new_episodes: number[]
   better_episodes: number[]
   cost: number
+  unit: string
 }
 
 export interface UpgradeCheck {
@@ -3123,23 +3148,60 @@ export function deleteSubscription(id: string) {
   return del<{ deleted: boolean }>(`/api/v1/subscriptions/${id}`)
 }
 
-export function fetchMediaRequests(page: number, pageSize: number) {
-  return request<PagedList<MediaRequestRecord>>(`/api/v1/requests?page=${page}&page_size=${pageSize}`)
+type RequestCounts = Record<RequestStatus | 'total', number>
+
+/** Everybody's for administrators, else one's own. */
+export function fetchMediaRequests(q: { page: number; pageSize: number; status?: RequestStatus }) {
+  return request<PagedList<MediaRequest> & { counts: RequestCounts }>(
+    withQuery('/api/v1/requests', { page: q.page, page_size: q.pageSize, status: q.status }),
+  )
 }
 
 export function createMediaRequest(payload: {
   tmdb_id: number
   media_kind: string
-  title: string
-  release_year?: number | null
-  poster_path?: string | null
-  note?: string | null
+  seasons: number[]
+  note: string | null
+  /** Whom an administrator files it for. */
+  requester_id?: string
 }) {
-  return postJson<MediaRequestRecord>('/api/v1/requests', payload)
+  return postJson<MediaRequest[]>('/api/v1/requests', payload)
 }
 
-export function reviewMediaRequest(id: string, decision: 'approve' | 'reject') {
-  return postJson<MediaRequestRecord>(`/api/v1/requests/${id}/review`, { decision })
+export function editMediaRequest(id: string, payload: { season?: number; note?: string | null; reply?: string | null }) {
+  return patchJson<MediaRequest>(`/api/v1/requests/${id}`, payload)
+}
+
+export function deleteMediaRequest(id: string) {
+  return del<{ deleted: boolean }>(`/api/v1/requests/${id}`)
+}
+
+/** Subscribes to it, which searches the channels and spends their points within the limits. */
+export function approveMediaRequest(id: string) {
+  return postJson<MediaRequest>(`/api/v1/requests/${id}/approve`)
+}
+
+export function decideMediaRequest(id: string, status: 'rejected' | 'pending' | 'fulfilled', reply: string | null) {
+  return postJson<MediaRequest>(`/api/v1/requests/${id}/status`, { status, reply })
+}
+
+/** What a pasted text links to, and which account reads the share. */
+export function fetchRequestLinkSource(link: string) {
+  return postJson<{ kind: 'share'; account_id: string; direct: boolean } | { kind: 'download'; count: number }>(
+    '/api/v1/requests/link-source',
+    { link },
+  )
+}
+
+export function sendRequestLink(
+  id: string,
+  payload: { link: string; receive_code?: string; direct?: boolean; cid?: string; dir_name?: string; file_ids?: string[] },
+) {
+  return postJson<MediaRequest>(`/api/v1/requests/${id}/link`, payload)
+}
+
+export function fetchRequestSeasons(tmdbId: number) {
+  return request<{ season: number; episodes: number; held: number }[]>(`/api/v1/requests/seasons/${tmdbId}`)
 }
 
 export interface PluginPackageRecord {

@@ -1,4 +1,4 @@
-//! Discovery charts (`TMDb` + L2 `Valkey` cache), tracked subscriptions, and family requests (`FR-04`).
+//! Discovery charts (`TMDb` + L2 `Valkey` cache), and tracked subscriptions (`FR-04`).
 
 use std::collections::{HashMap, HashSet};
 
@@ -6,10 +6,9 @@ use axum::Json;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::StatusCode;
 use futures_util::stream::{self, StreamExt};
-use meridian_core::UserRole;
 use meridian_db::{
-    DiscoverRepo, MediaRequestRecord, NewMediaRequestParams, NewSubscriptionParams,
-    PluginInstanceRecord, SeriesProgressRecord, SubscriptionRecord,
+    DiscoverRepo, NewSubscriptionParams, PluginInstanceRecord, RequestRepo, SeriesProgressRecord,
+    SubscriptionRecord,
 };
 use meridian_media::scrape::{bangumi::BangumiSubject, find_tmdb_for_bangumi};
 use meridian_media::{
@@ -23,8 +22,9 @@ use serde_json::{Value, json};
 use time::{Date, Duration, Month, OffsetDateTime};
 use uuid::Uuid;
 
-use crate::auth_middleware::{AdminUser, AuthUser};
+use crate::auth_middleware::{AdminUser, AuthUser, RequestUser};
 use crate::error::ApiError;
+use crate::requests;
 use crate::response::{ApiSuccess, RequestId};
 use crate::routes::records::{PageQuery, default_page_size};
 use crate::state::AppState;
@@ -74,7 +74,10 @@ pub struct DiscoverEnrichedItem {
     pub media_item_id: Option<Uuid>,
     pub subscribed: bool,
     pub subscription_id: Option<Uuid>,
+    /// The caller has an open request for it.
     pub requested: bool,
+    /// The seasons of a series they requested.
+    pub requested_seasons: Vec<i32>,
 }
 
 /// Response payload for `GET /api/v1/discover/charts`.
@@ -109,34 +112,17 @@ pub struct CreateSubscriptionResponse {
     pub subscription: SubscriptionRecord,
 }
 
-/// Request body for `POST /api/v1/requests`.
-#[derive(Debug, Deserialize)]
-pub struct CreateMediaRequestPayload {
-    pub tmdb_id: u64,
-    pub media_kind: String,
-    pub title: String,
-    pub release_year: Option<i16>,
-    pub poster_path: Option<String>,
-    pub note: Option<String>,
-}
-
-/// Request body for `POST /api/v1/requests/{id}/review`.
-#[derive(Debug, Deserialize)]
-pub struct ReviewMediaRequestPayload {
-    pub decision: String,
-}
-
 /// `GET /api/v1/discover/charts` fetches live `TMDb` charts or keyword search enriched with local library & tracking status.
 pub async fn get_discover_charts(
     State(state): State<AppState>,
     RequestId(request_id): RequestId,
-    auth: AuthUser,
+    RequestUser(auth): RequestUser,
     Query(query): Query<DiscoverChartsQuery>,
 ) -> Result<ApiSuccess<DiscoverChartsResponse>, ApiError> {
     if query.q.as_deref().is_none_or(|q| q.trim().is_empty())
         && let Some(source) = query.chart.strip_prefix("plugin:")
     {
-        return plugin_chart(&state, auth.user_id, source, &query, &request_id).await;
+        return plugin_chart(&state, &auth, source, &query, &request_id).await;
     }
     let clean_chart = normalize_chart_name(&query.chart);
     let safe_page = query.page.clamp(1, 20);
@@ -193,7 +179,7 @@ pub async fn get_discover_charts(
         }
     };
 
-    let enriched = enrich_discover_items(&state, auth.user_id, raw_items, &request_id).await?;
+    let enriched = enrich_discover_items(&state, &auth, raw_items, &request_id).await?;
     Ok(ApiSuccess::ok(
         DiscoverChartsResponse {
             tmdb_configured: true,
@@ -224,7 +210,7 @@ pub struct BrowseSources {
 pub async fn browse_sources(
     State(state): State<AppState>,
     RequestId(request_id): RequestId,
-    _auth: AuthUser,
+    _user: RequestUser,
 ) -> Result<ApiSuccess<BrowseSources>, ApiError> {
     let plugins = state
         .plugin_runtime
@@ -283,7 +269,7 @@ fn valid_category(id: &str) -> bool {
 
 async fn plugin_chart(
     state: &AppState,
-    user_id: Uuid,
+    user: &AuthUser,
     spec: &str,
     query: &DiscoverChartsQuery,
     rid: &str,
@@ -332,7 +318,7 @@ async fn plugin_chart(
     .buffered(4)
     .collect()
     .await;
-    let items = enrich_discover_items(state, user_id, raw_items, rid).await?;
+    let items = enrich_discover_items(state, user, raw_items, rid).await?;
     Ok(ApiSuccess::ok(
         DiscoverChartsResponse {
             tmdb_configured: client.is_some(),
@@ -680,7 +666,7 @@ pub struct CalendarResponse {
 pub async fn subscription_calendar(
     State(state): State<AppState>,
     RequestId(request_id): RequestId,
-    _auth: AuthUser,
+    _admin: AdminUser,
     Query(query): Query<CalendarQuery>,
 ) -> Result<ApiSuccess<CalendarResponse>, ApiError> {
     let today = OffsetDateTime::now_utc().date();
@@ -706,11 +692,10 @@ pub async fn subscription_calendar(
     let subs = DiscoverRepo::list_all_subscriptions(pool, None)
         .await
         .map_err(|err| ApiError::from_db(&err, &request_id))?;
-    for sub in subs.iter().filter(|s| {
-        s.media_source == "tmdb"
-            && s.media_kind != "movie"
-            && !matches!(s.state.as_str(), "rejected" | "requested")
-    }) {
+    for sub in subs
+        .iter()
+        .filter(|s| s.media_source == "tmdb" && s.media_kind != "movie")
+    {
         let Ok(tmdb_id) = sub.media_external_id.parse::<u64>() else {
             continue;
         };
@@ -828,7 +813,7 @@ async fn season_episodes_cached(
 }
 
 /// Latest `TMDb` season that already has episodes (specials excluded), falling back to season 1.
-async fn latest_season(state: &AppState, tmdb_id: u64) -> i32 {
+pub(crate) async fn latest_season(state: &AppState, tmdb_id: u64) -> i32 {
     if tmdb_id > 0
         && let Ok(client) = state.media_pipeline.build_tmdb_client().await
         && let Ok(details) = client.tv_details(tmdb_id).await
@@ -874,13 +859,11 @@ impl OptionalPageQuery {
     }
 }
 
-/// A page of a list with the total across all pages; `pending` only for requests.
+/// A page of a list with the total across all pages.
 #[derive(Debug, Serialize)]
 pub struct ListPage<T> {
     pub items: Vec<T>,
     pub total: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub pending: Option<i64>,
     pub page: i64,
     pub page_size: i64,
 }
@@ -897,7 +880,7 @@ pub enum MaybePaged<T> {
 pub async fn list_subscriptions(
     State(state): State<AppState>,
     RequestId(request_id): RequestId,
-    _auth: AuthUser,
+    _admin: AdminUser,
     Query(q): Query<OptionalPageQuery>,
 ) -> Result<ApiSuccess<MaybePaged<SubscriptionRecord>>, ApiError> {
     let pool = state.db.pool();
@@ -917,7 +900,6 @@ pub async fn list_subscriptions(
         MaybePaged::Page(ListPage {
             items,
             total,
-            pending: None,
             page,
             page_size,
         }),
@@ -1049,11 +1031,12 @@ pub async fn delete_subscription(
     _admin: AdminUser,
     AxumPath(id): AxumPath<Uuid>,
 ) -> Result<ApiSuccess<serde_json::Value>, ApiError> {
-    let deleted = DiscoverRepo::delete_subscription(state.db.pool(), id)
+    let requests = DiscoverRepo::delete_subscription(state.db.pool(), id)
         .await
-        .map_err(|err| ApiError::from_db(&err, &request_id))?;
-    if !deleted {
-        return Err(ApiError::not_found("未找到指定的追踪订阅", &request_id));
+        .map_err(|err| ApiError::from_db(&err, &request_id))?
+        .ok_or_else(|| ApiError::not_found("未找到指定的追踪订阅", &request_id))?;
+    for (id, requester) in requests {
+        requests::publish_change(&state, id, requester);
     }
     state.event_bus.publish_admin(
         "subscription.updated",
@@ -1062,188 +1045,9 @@ pub async fn delete_subscription(
     Ok(ApiSuccess::ok(json!({ "deleted": true }), request_id))
 }
 
-/// `GET /api/v1/requests` lists family requests (admins see all; members see their own).
-pub async fn list_media_requests(
-    State(state): State<AppState>,
-    RequestId(request_id): RequestId,
-    auth: AuthUser,
-    Query(q): Query<OptionalPageQuery>,
-) -> Result<ApiSuccess<MaybePaged<MediaRequestRecord>>, ApiError> {
-    let filter_user = if auth.role == UserRole::SuperAdmin {
-        None
-    } else {
-        Some(auth.user_id)
-    };
-    let pool = state.db.pool();
-    let db_err = |err| ApiError::from_db(&err, &request_id);
-    let Some((page, page_size, offset)) = q.resolve() else {
-        let rows = DiscoverRepo::list_requests(pool, filter_user, None, 0, 100)
-            .await
-            .map_err(db_err)?;
-        return Ok(ApiSuccess::ok(MaybePaged::All(rows), request_id));
-    };
-    let (items, (total, pending)) = tokio::try_join!(
-        DiscoverRepo::list_requests(pool, filter_user, None, offset, page_size),
-        DiscoverRepo::count_requests(pool, filter_user),
-    )
-    .map_err(db_err)?;
-    Ok(ApiSuccess::ok(
-        MaybePaged::Page(ListPage {
-            items,
-            total,
-            pending: Some(pending),
-            page,
-            page_size,
-        }),
-        request_id,
-    ))
-}
-
-/// `POST /api/v1/requests` submits a family media request.
-pub async fn create_media_request(
-    State(state): State<AppState>,
-    RequestId(request_id): RequestId,
-    auth: AuthUser,
-    Json(payload): Json<CreateMediaRequestPayload>,
-) -> Result<(StatusCode, ApiSuccess<MediaRequestRecord>), ApiError> {
-    if payload.tmdb_id == 0 || payload.title.trim().is_empty() {
-        return Err(ApiError::bad_request(
-            "INVALID_MEDIA_REQUEST",
-            "请提供有效的影片名称与编号",
-            &request_id,
-        ));
-    }
-    let normalized_kind = normalize_media_kind(&payload.media_kind, &request_id)?;
-    let ext_id = payload.tmdb_id.to_string();
-    let note = payload
-        .note
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty());
-
-    let record = DiscoverRepo::create_request(
-        state.db.pool(),
-        NewMediaRequestParams {
-            requester_id: auth.user_id,
-            media_source: "tmdb",
-            media_external_id: &ext_id,
-            media_kind: normalized_kind,
-            title: payload.title.trim(),
-            release_year: payload.release_year,
-            poster_path: payload.poster_path.as_deref(),
-            note,
-        },
-    )
-    .await
-    .map_err(|err| ApiError::from_db(&err, &request_id))?;
-
-    state.event_bus.publish_admin(
-        "request.created",
-        json!({
-            "request_id": record.id,
-            "requester": auth.username,
-            "title": record.title,
-        }),
-    );
-
-    Ok((StatusCode::CREATED, ApiSuccess::ok(record, request_id)))
-}
-
-/// `POST /api/v1/requests/{id}/review` approves (auto-subscribing) or rejects a family request.
-pub async fn review_media_request(
-    State(state): State<AppState>,
-    RequestId(request_id): RequestId,
-    admin: AdminUser,
-    AxumPath(id): AxumPath<Uuid>,
-    Json(payload): Json<ReviewMediaRequestPayload>,
-) -> Result<ApiSuccess<MediaRequestRecord>, ApiError> {
-    let target_status = match payload.decision.trim() {
-        "approve" => "approved",
-        "reject" => "rejected",
-        _ => {
-            return Err(ApiError::bad_request(
-                "INVALID_REVIEW_DECISION",
-                "审批操作仅支持 approve 或 reject",
-                &request_id,
-            ));
-        }
-    };
-
-    let existing = DiscoverRepo::find_request_by_id(state.db.pool(), id)
-        .await
-        .map_err(|err| ApiError::from_db(&err, &request_id))?
-        .ok_or_else(|| ApiError::not_found("未找到指定的求片记录", &request_id))?;
-
-    let mut linked_sub = None;
-    if target_status == "approved" {
-        let tmdb_id = existing.media_external_id.parse::<u64>().unwrap_or(0);
-        let target_season = if existing.media_kind == "movie" {
-            None
-        } else {
-            Some(latest_season(&state, tmdb_id).await)
-        };
-        let (sub_state, missing) =
-            compute_subscription_progress(&state, tmdb_id, &existing.media_kind, target_season)
-                .await
-                .unwrap_or(("searching", Vec::new()));
-        let (sub_rec, created) = DiscoverRepo::create_or_get_subscription(
-            state.db.pool(),
-            NewSubscriptionParams {
-                user_id: existing.requester_id,
-                media_source: &existing.media_source,
-                media_external_id: &existing.media_external_id,
-                media_kind: &existing.media_kind,
-                title: &existing.title,
-                original_title: None,
-                release_year: existing.release_year,
-                poster_path: existing.poster_path.as_deref(),
-                overview: None,
-                state: sub_state,
-                target_season,
-                missing_episodes: &missing,
-            },
-        )
-        .await
-        .map_err(|err| ApiError::from_db(&err, &request_id))?;
-        linked_sub = Some((sub_rec, created));
-    }
-
-    let mut updated = DiscoverRepo::review_request(
-        state.db.pool(),
-        id,
-        admin.0.user_id,
-        target_status,
-        linked_sub.as_ref().map(|(sub, _)| sub.id),
-    )
-    .await
-    .map_err(|err| ApiError::from_db(&err, &request_id))?
-    .ok_or_else(|| ApiError::not_found("未找到指定的求片记录", &request_id))?;
-    match linked_sub {
-        Some((sub, _)) if sub.state == "fulfilled" => {
-            let finished = finish_if_over(&state, &sub)
-                .await
-                .map_err(|err| ApiError::from_db(&err, &request_id))?;
-            if finished {
-                "fulfilled".clone_into(&mut updated.status);
-                updated.subscription_id = None;
-            }
-        }
-        Some((sub, true)) => crate::acquisition::acquire_soon(&state, sub.id),
-        _ => {}
-    }
-
-    state.event_bus.publish_user(
-        "request.updated",
-        existing.requester_id,
-        json!({ "request_id": updated.id, "status": updated.status }),
-    );
-
-    Ok(ApiSuccess::ok(updated, request_id))
-}
-
 async fn enrich_discover_items(
     state: &AppState,
-    user_id: Uuid,
+    user: &AuthUser,
     raw_items: Vec<DiscoverChartItem>,
     request_id: &str,
 ) -> Result<Vec<DiscoverEnrichedItem>, ApiError> {
@@ -1254,7 +1058,7 @@ async fn enrich_discover_items(
         .map_err(|err| ApiError::from_db(&err, request_id))?;
     let (subs, reqs) = tokio::try_join!(
         DiscoverRepo::subscription_ids_by_external(pool, "tmdb", &ext_ids),
-        DiscoverRepo::requested_external_ids(pool, user_id, "tmdb", &ext_ids),
+        RequestRepo::open_of(pool, user.user_id, "tmdb", &ext_ids),
     )
     .map_err(|err| ApiError::from_db(&err, request_id))?;
 
@@ -1262,13 +1066,17 @@ async fn enrich_discover_items(
     for (ext, id) in subs {
         sub_by_ext.entry(ext).or_insert(id);
     }
-    let req_set: HashSet<String> = reqs.into_iter().collect();
+    let mut requested: HashMap<(String, bool), Vec<Option<i32>>> = HashMap::new();
+    for r in reqs {
+        let key = (r.media_external_id, r.is_movie);
+        requested.entry(key).or_default().push(r.season);
+    }
 
     Ok(raw_items
         .into_iter()
         .map(|item| {
             let ext = item.tmdb_id.to_string();
-            let media_item_id = indexed_map
+            let indexed = indexed_map
                 .get(&(ext.clone(), item.media_kind.clone()))
                 .copied()
                 .or_else(|| {
@@ -1279,14 +1087,19 @@ async fn enrich_discover_items(
                     }
                 });
             let subscription_id = sub_by_ext.get(&ext).copied();
-            let requested = req_set.contains(&ext);
+            let requests = requested.get(&(ext, item.media_kind == "movie"));
             DiscoverEnrichedItem {
                 item,
-                in_library: media_item_id.is_some(),
-                media_item_id,
+                in_library: indexed.is_some(),
+                media_item_id: indexed
+                    .filter(|(_, library)| user.sees_library(*library))
+                    .map(|(id, _)| id),
                 subscribed: subscription_id.is_some(),
                 subscription_id,
-                requested,
+                requested: requests.is_some(),
+                requested_seasons: requests
+                    .map(|r| r.iter().copied().flatten().collect())
+                    .unwrap_or_default(),
             }
         })
         .collect())
@@ -1312,6 +1125,7 @@ fn notify_fulfilled(state: &AppState, sub: &SubscriptionRecord) {
             level: "info".to_owned(),
             card: None,
             digest: Vec::new(),
+            requests: Vec::new(),
         },
     );
 }
@@ -1325,16 +1139,14 @@ pub struct SubscriptionRefreshReport {
 }
 
 /// Recomputes missing episodes for every subscription (workflow node
-/// `discover.refresh_subscriptions`) and takes finished ones off the list.
+/// `discover.refresh_subscriptions`), takes finished ones off the list, and ends the requests
+/// the library now answers.
 pub async fn refresh_all_subscriptions(
     state: &AppState,
 ) -> Result<SubscriptionRefreshReport, meridian_db::DbError> {
     let subs = DiscoverRepo::list_all_subscriptions(state.db.pool(), None).await?;
     let mut report = SubscriptionRefreshReport::default();
     for sub in subs {
-        if matches!(sub.state.as_str(), "rejected" | "requested") {
-            continue;
-        }
         report.checked += 1;
         let refreshed = refresh_progress(state, sub).await?;
         report.changed += usize::from(refreshed.changed || refreshed.finished);
@@ -1346,6 +1158,7 @@ pub async fn refresh_all_subscriptions(
             json!({ "action": "refreshed_all", "changed": report.changed }),
         );
     }
+    requests::settle(state).await?;
     Ok(report)
 }
 
@@ -1417,15 +1230,7 @@ async fn finish_if_over(
             return Ok(false);
         }
     }
-    for (request_id, requester) in
-        DiscoverRepo::finish_subscription(state.db.pool(), sub.id).await?
-    {
-        state.event_bus.publish_user(
-            "request.updated",
-            requester,
-            json!({ "request_id": request_id, "status": "fulfilled" }),
-        );
-    }
+    DiscoverRepo::finish_subscription(state.db.pool(), sub.id).await?;
     Ok(true)
 }
 

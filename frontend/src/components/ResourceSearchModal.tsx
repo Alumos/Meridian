@@ -5,6 +5,7 @@ import { Button, LinkButton } from './Button'
 import { Dialog } from './Dialog'
 import { GlassSelect, type GlassSelectOption } from './GlassSelect'
 import { ArrowLeftIcon, CheckIcon, FilmIcon } from './Icons'
+import { seasonName } from './MediaRequests'
 import { ShareReceiveModal } from './ShareReceiveModal'
 import { errorText } from '../lib/format'
 import {
@@ -16,6 +17,7 @@ import {
   takeResource,
   type DiscoverChartItem,
   type FoundRelease,
+  type MediaRequest,
   type RapidPreviewFile,
 } from '../lib/api'
 
@@ -67,6 +69,7 @@ function sortReleases(releases: FoundRelease[], sort: ReleaseSort) {
 
 interface PickerTarget {
   key: string
+  unit: string
   instanceId: string
   release: FoundRelease
   folderName?: string
@@ -84,7 +87,18 @@ function sortedFiles(files: RapidPreviewFile[]) {
   })
 }
 
-export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem; onClose: () => void }) {
+export function ResourceSearchModal({
+  item,
+  request,
+  onClose,
+}: {
+  item: Pick<DiscoverChartItem, 'tmdb_id' | 'media_kind' | 'title' | 'original_title' | 'release_year' | 'poster_url'>
+  /** What is taken is for this media request. */
+  request?: MediaRequest
+  onClose: () => void
+}) {
+  const season = request?.season ?? null
+  const media = item.tmdb_id ? { kind: item.media_kind, tmdb_id: item.tmdb_id, request: request?.id } : undefined
   const [share, setShare] = useState<{ accountId: string; link: string } | null>(null)
   const [armed, setArmed] = useState<string | null>(null)
   const [rowState, setRowState] = useState<Record<string, { done?: string; error?: string }>>({})
@@ -100,7 +114,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
   // Each channel on its own, so that a slow site does not hold up the others.
   const channels = useQueries({
     queries: (channelsQuery.data ?? []).map((c) => ({
-      queryKey: ['resource-search', c.instance_id, item.media_kind, item.tmdb_id, item.title],
+      queryKey: ['resource-search', c.instance_id, item.media_kind, item.tmdb_id, item.title, season],
       queryFn: () =>
         searchResources({
           instance_id: c.instance_id,
@@ -109,6 +123,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
           title: item.title,
           original_title: item.original_title,
           year: item.release_year,
+          season,
         }),
       staleTime: 5 * 60_000,
       retry: false,
@@ -117,6 +132,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
       results.map((r, i) => ({
         id: channelsQuery.data?.[i]?.instance_id ?? '',
         name: channelsQuery.data?.[i]?.name ?? '',
+        unit: channelsQuery.data?.[i]?.unit ?? '',
         pending: r.isPending,
         releases: r.data?.[0]?.releases ?? [],
         error: r.data?.[0]?.error ?? (r.isError ? errorText(r.error, '搜索失败') : null),
@@ -137,7 +153,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
       return takeResource({
         instance_id: args.instanceId,
         candidate,
-        media: item.tmdb_id ? { kind: item.media_kind, tmdb_id: item.tmdb_id } : undefined,
+        media,
         selected_files: args.selectedFiles,
       })
     },
@@ -174,7 +190,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
       return previewRapidResource({
         instance_id: args.instanceId,
         candidate,
-        media: item.tmdb_id ? { kind: item.media_kind, tmdb_id: item.tmdb_id } : undefined,
+        media,
       })
     },
     onMutate: (args) => {
@@ -193,6 +209,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
         setSelected(new Set())
         setPicker({
           key: args.key,
+          unit: channels.find((c) => c.id === args.instanceId)?.unit ?? '',
           instanceId: args.instanceId,
           release: args.release,
           folderName: res.folder_name,
@@ -260,7 +277,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
       subtitle={
         picker
           ? picker.folderName ?? picker.release.title
-          : [item.release_year, item.original_title !== item.title ? item.original_title : null]
+          : [item.release_year, season === null ? null : seasonName(season), item.original_title !== item.title ? item.original_title : null]
               .filter(Boolean)
               .join(' · ')
       }
@@ -346,12 +363,12 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
                 <>
                   <span> · 约 {formatBytes(pickedBytes)}</span>
                   {pickedPoints !== null && (
-                    <span style={{ color: 'var(--mrd-warning)' }}> · 预计消耗 {pickedPoints} 点</span>
+                    <span style={{ color: 'var(--mrd-warning)' }}> · 预计消耗 {pickedPoints} {picker.unit}</span>
                   )}
                 </>
               )}
               {picker.totalPoints !== undefined && pickedFiles.length === 0 && (
-                <span style={{ color: 'var(--mrd-text-tertiary)' }}> · 整季共 {picker.totalPoints} 点，可按需勾选</span>
+                <span style={{ color: 'var(--mrd-text-tertiary)' }}> · 整季共 {picker.totalPoints} {picker.unit}，可按需勾选</span>
               )}
             </div>
             <Button
@@ -418,7 +435,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
                       <p className="mt-0.5 flex items-center gap-2 text-[11px] tabular-nums" style={{ color: 'var(--mrd-text-tertiary)' }}>
                         <span>{formatBytes(f.size_bytes)}</span>
                         {typeof f.points === 'number' && (
-                          <span style={{ color: 'var(--mrd-warning)' }}>{f.points} 点</span>
+                          <span style={{ color: 'var(--mrd-warning)' }}>{f.points} {picker.unit}</span>
                         )}
                       </p>
                     </div>
@@ -506,7 +523,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
                       {facts.map((f) => (
                         <span key={f}>{f}</span>
                       ))}
-                      {cost !== 0 && <span style={{ color: 'var(--mrd-warning)' }}>{cost ?? '未标明'} 积分</span>}
+                      {cost !== 0 && <span style={{ color: 'var(--mrd-warning)' }}>{cost === null ? `未标明${channel.unit}` : `${cost} ${channel.unit}`}</span>}
                     </p>
                     {state?.error && (
                       <p className="mt-1 text-[11px]" style={{ color: 'var(--mrd-text-secondary)' }}>
@@ -531,7 +548,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
                         : armed === key
                           ? cost === null
                             ? '确认解锁'
-                            : `确认解锁 ${cost} 积分`
+                            : `确认解锁 ${cost} ${channel.unit}`
                           : expandable
                             ? '选集转存'
                             : isRapid(r)
@@ -554,6 +571,7 @@ export function ResourceSearchModal({ item, onClose }: { item: DiscoverChartItem
             accountId={share.accountId}
             currentDir={{ cid: '0', label: '115 网盘根目录' }}
             initialLink={share.link}
+            request={request}
             onClose={() => setShare(null)}
             onReceived={() => undefined}
           />

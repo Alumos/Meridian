@@ -204,6 +204,7 @@ export function UsersPage({ user }: { user: SessionUserInfo }) {
                           <p className="mt-0.5 text-[11px]" style={{ color: 'var(--mrd-text-tertiary)' }}>
                             并发上限 {item.max_concurrent_streams} 路
                             {item.max_content_rating ? ` · 分级上限 ${item.max_content_rating}` : ''}
+                            {item.can_request && item.role !== 'super_admin' ? ' · 可求片' : ''}
                           </p>
                         </div>
                       </div>
@@ -419,6 +420,7 @@ function UserEditorModal({
   )
   const [maxStreams, setMaxStreams] = useState(String(existing?.max_concurrent_streams ?? 3))
   const [maxRating, setMaxRating] = useState(existing?.max_content_rating ?? '')
+  const [canRequest, setCanRequest] = useState(existing?.can_request ?? false)
   const [disabled, setDisabled] = useState(existing?.disabled ?? false)
   const [formError, setFormError] = useState<string | null>(null)
 
@@ -448,6 +450,7 @@ function UserEditorModal({
           max_concurrent_streams: parsedStreams,
           personal_p115_acct_id: effectiveAcct,
           playback_account_policy: playbackPolicy,
+          can_request: canRequest,
         })
       }
 
@@ -468,6 +471,7 @@ function UserEditorModal({
         max_concurrent_streams: parsedStreams,
         personal_p115_acct_id: effectiveAcct,
         playback_account_policy: playbackPolicy,
+        can_request: canRequest,
         disabled,
         new_password: password.trim() ? password : undefined,
       })
@@ -728,6 +732,18 @@ function UserEditorModal({
             </div>
           )}
         </div>
+
+        {role !== 'super_admin' && (
+          <div className="flex items-center justify-between rounded-2xl border px-4 py-3" style={{ borderColor: 'var(--mrd-border-subtle)' }}>
+            <div>
+              <p className="text-xs font-medium">允许求片</p>
+              <p className="text-[11px]" style={{ color: 'var(--mrd-text-tertiary)' }}>
+                可以浏览发现页的片单，搜索影片并提交求片
+              </p>
+            </div>
+            <Switch label="允许求片" checked={canRequest} onChange={setCanRequest} />
+          </div>
+        )}
 
         {mode === 'edit' && (
           <div className="flex items-center justify-between rounded-2xl border px-4 py-3" style={{ borderColor: 'var(--mrd-border-subtle)' }}>

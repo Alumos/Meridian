@@ -6,6 +6,8 @@ import { Button, LinkButton } from '../components/Button'
 import { Segmented } from '../components/Segmented'
 import { notify } from '../components/Toaster'
 import { AppShell } from '../components/AppShell'
+import { CinemaNavBar } from '../components/CinemaNavBar'
+import { EditRequestDialog, RequestCard, RequestDialog } from '../components/MediaRequests'
 import { Pager } from '../components/Pager'
 import { SubscriptionCalendar } from '../components/SubscriptionCalendar'
 import { GlassSelect } from '../components/GlassSelect'
@@ -31,8 +33,8 @@ import {
 } from '../components/Icons'
 import {
   acquireSubscription,
-  createMediaRequest,
   createSubscription,
+  deleteMediaRequest,
   deleteSubscription,
   fetchAcquisitions,
   fetchDiscoverCharts,
@@ -41,12 +43,11 @@ import {
   fetchSubscriptions,
   formatRelativeTime,
   refreshSubscription,
-  reviewMediaRequest,
   subscribeServerEvents,
   type AcquisitionRecord,
   type BrowseSource,
   type DiscoverChartItem,
-  type MediaRequestRecord,
+  type MediaRequest,
   type SessionUserInfo,
   type SubscriptionRecord,
 } from '../lib/api'
@@ -62,7 +63,7 @@ function useLastPageClamp(page: number, total: number, loaded: boolean, setPage:
   }, [loaded, page, last, setPage])
 }
 
-type DiscoverTab = 'charts' | 'subscriptions' | 'calendar' | 'requests'
+type DiscoverTab = 'charts' | 'subscriptions' | 'calendar' | 'mine'
 
 interface ChartGroup {
   id: string
@@ -110,19 +111,6 @@ function subscriptionStateMeta(state: string) {
   }
 }
 
-function requestStatusMeta(status: MediaRequestRecord['status']) {
-  switch (status) {
-    case 'approved':
-      return { label: '已批准并加入追踪', bg: 'var(--mrd-accent-soft)', color: 'var(--mrd-accent)' }
-    case 'fulfilled':
-      return { label: '已入库', bg: 'var(--mrd-success-soft)', color: 'var(--mrd-success)' }
-    case 'rejected':
-      return { label: '已婉拒', bg: 'var(--mrd-danger-soft)', color: 'var(--mrd-danger)' }
-    default:
-      return { label: '待管理员审批', bg: 'var(--mrd-warning-soft)', color: 'var(--mrd-warning)' }
-  }
-}
-
 const POSTER_ACTION =
   'flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center whitespace-nowrap rounded-full bg-white/95 px-1.5 text-xs font-semibold text-slate-900 transition-transform hover:scale-[1.03] disabled:cursor-default disabled:opacity-70'
 
@@ -137,6 +125,7 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
   const [searchInput, setSearchInput] = useState('')
   const [submittedSearch, setSubmittedSearch] = useState('')
   const [resourceItem, setResourceItem] = useState<DiscoverChartItem | null>(null)
+  const [asking, setAsking] = useState<DiscoverChartItem | null>(null)
   const isAdmin = user.role === 'super_admin'
 
   const openChart = (id: string) => {
@@ -169,6 +158,7 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
     queryKey: ['discover', 'subscriptions', subsPage],
     queryFn: () => fetchSubscriptions(subsPage, LIST_PAGE_SIZE),
     placeholderData: keepPreviousData,
+    enabled: isAdmin,
   })
 
   const acquisitionsQuery = useQuery({
@@ -181,23 +171,17 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
 
   useEffect(() => {
     const refresh = () => {
-      for (const list of ['subscriptions', 'acquisitions', 'requests']) {
-        void queryClient.invalidateQueries({ queryKey: ['discover', list] })
+      for (const queryKey of [['discover', 'subscriptions'], ['discover', 'acquisitions'], ['requests']]) {
+        void queryClient.invalidateQueries({ queryKey })
       }
     }
     return subscribeServerEvents({
       onSubscriptionUpdated: refresh,
       onAcquisitionUpdated: refresh,
+      onRequestUpdated: refresh,
       onResync: refresh,
     })
   }, [queryClient])
-
-  const [reqPage, setReqPage] = useState(1)
-  const requestsQuery = useQuery({
-    queryKey: ['discover', 'requests', reqPage],
-    queryFn: () => fetchMediaRequests(reqPage, LIST_PAGE_SIZE),
-    placeholderData: keepPreviousData,
-  })
 
   const subscribeMutation = useMutation({
     mutationFn: (item: DiscoverChartItem) =>
@@ -226,27 +210,6 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
       notify({
         kind: 'err',
         text: errorText(err, '添加追踪订阅失败，请稍后重试。'),
-      })
-    },
-  })
-
-  const requestMutation = useMutation({
-    mutationFn: (item: DiscoverChartItem) =>
-      createMediaRequest({
-        tmdb_id: item.tmdb_id,
-        media_kind: item.media_kind,
-        title: item.title,
-        release_year: item.release_year,
-        poster_path: item.poster_path,
-      }),
-    onSuccess: (rec) => {
-      notify({ kind: 'ok', text: `已提交《${rec.title}》求片申请，等待批准后自动转入追踪。` })
-      void queryClient.invalidateQueries({ queryKey: ['discover'] })
-    },
-    onError: (err) => {
-      notify({
-        kind: 'err',
-        text: errorText(err, '提交求片失败，请稍后重试。'),
       })
     },
   })
@@ -298,46 +261,12 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
     },
   })
 
-  const reviewReqMutation = useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: 'approve' | 'reject' }) =>
-      reviewMediaRequest(id, decision),
-    onSuccess: (rec) => {
-      notify({
-        kind: 'ok',
-        text:
-          rec.status === 'approved'
-            ? `已批准《${rec.title}》的求片并自动创建追踪订阅。`
-            : `已婉拒《${rec.title}》的求片请求。`,
-      })
-      void queryClient.invalidateQueries({ queryKey: ['discover'] })
-    },
-  })
-
   const subscriptions = subsQuery.data?.items ?? []
   const subsTotal = subsQuery.data?.total ?? 0
-  const requests = requestsQuery.data?.items ?? []
-  const reqTotal = requestsQuery.data?.total ?? 0
-  const pendingReqCount = requestsQuery.data?.pending ?? 0
   useLastPageClamp(subsPage, subsTotal, Boolean(subsQuery.data), setSubsPage)
-  useLastPageClamp(reqPage, reqTotal, Boolean(requestsQuery.data), setReqPage)
 
-  return (
-    <AppShell
-      user={user}
-      title="发现与订阅"
-      headerActions={
-        <Button
-          onClick={() => {
-            void chartsQuery.refetch()
-            void subsQuery.refetch()
-            void requestsQuery.refetch()
-          }}
-        >
-          <RefreshIcon size={14} />
-          <span>刷新</span>
-        </Button>
-      }
-    >
+  const content = (
+    <>
       <motion.div
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
@@ -351,18 +280,19 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
             label="发现与订阅"
             value={activeTab}
             onChange={setActiveTab}
-            options={[
-              { value: 'charts', label: '实时片单与搜索' },
-              { value: 'subscriptions', label: `追踪订阅 · ${subsTotal}` },
-              { value: 'calendar', label: '订阅日历' },
-              {
-                value: 'requests',
-                label: pendingReqCount > 0 ? `家庭求片 · 待审 ${pendingReqCount}` : `家庭求片 · ${reqTotal}`,
-              },
-            ]}
+            options={
+              isAdmin
+                ? [
+                    { value: 'charts', label: '实时片单与搜索' },
+                    { value: 'subscriptions', label: `追踪订阅 · ${subsTotal}` },
+                    { value: 'calendar', label: '订阅日历' },
+                  ]
+                : [
+                    { value: 'charts', label: '片单与搜索' },
+                    { value: 'mine', label: '我的求片' },
+                  ]
+            }
           />
-
-          {activeTab === 'subscriptions' && isAdmin && <ResourceChannelsButton />}
 
           {activeTab === 'charts' && (
             <form
@@ -504,7 +434,7 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
             ) : chartsQuery.data?.items.length === 0 ? (
               <p className="mrd-surface rounded-3xl p-8 text-center text-xs">这个榜单暂无条目。</p>
             ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-4 2xl:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] sm:gap-4 2xl:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]">
                 {(chartsQuery.data?.items ?? []).map((item, index) => (
                   <article
                     key={`${item.media_kind}-${item.tmdb_id || item.bangumi_id || item.external_url || index}`}
@@ -533,12 +463,12 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
                           {item.rank ? (
                             <span className="rounded-full bg-black/65 px-2 py-0.5 font-mono">{item.rank}</span>
                           ) : null}
-                          {item.in_library || item.subscribed ? (
+                          {item.in_library || item.subscribed || item.requested ? (
                             <span
                               className="rounded-full px-2 py-0.5"
                               style={{ backgroundColor: item.in_library ? 'var(--mrd-success)' : 'var(--mrd-accent)' }}
                             >
-                              {item.in_library ? '已在库' : '追踪中'}
+                              {item.in_library ? '已在库' : item.subscribed ? '追踪中' : '已求片'}
                             </span>
                           ) : null}
                         </span>
@@ -562,6 +492,8 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
                               {item.bangumi_id ? 'Bangumi' : '查看来源'}
                             </a>
                           ) : null
+                        ) : !isAdmin ? (
+                          <MemberActions item={item} onAsk={() => setAsking(item)} onOpenMine={() => setActiveTab('mine')} />
                         ) : item.in_library && item.media_item_id ? (
                           <Link
                             to="/cinema/item/$itemId"
@@ -575,24 +507,14 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
                             查看订阅
                           </button>
                         ) : (
-                          <>
-                            <button
-                              type="button"
-                              disabled={subscribeMutation.isPending}
-                              onClick={() => subscribeMutation.mutate(item)}
-                              className={POSTER_ACTION}
-                            >
-                              订阅
-                            </button>
-                            <button
-                              type="button"
-                              disabled={requestMutation.isPending || item.requested}
-                              onClick={() => requestMutation.mutate(item)}
-                              className={POSTER_ACTION}
-                            >
-                              {item.requested ? '已求片' : '求片'}
-                            </button>
-                          </>
+                          <button
+                            type="button"
+                            disabled={subscribeMutation.isPending}
+                            onClick={() => subscribeMutation.mutate(item)}
+                            className={POSTER_ACTION}
+                          >
+                            订阅
+                          </button>
                         )}
                         {isAdmin && (
                           <button
@@ -660,21 +582,67 @@ export function DiscoverPage({ user }: { user: SessionUserInfo }) {
 
         {activeTab === 'calendar' && <SubscriptionCalendar />}
 
-        {activeTab === 'requests' && (
-          <RequestsPanel
-            requests={requests}
-            onReview={(id, decision) => reviewReqMutation.mutate({ id, decision })}
-            reviewPending={reviewReqMutation.isPending}
-          />
-        )}
-        {activeTab === 'requests' && (
-          <Pager page={reqPage} pageSize={LIST_PAGE_SIZE} total={reqTotal} onChange={setReqPage} />
-        )}
+        {activeTab === 'mine' && <MyRequests />}
       </motion.div>
       <AnimatePresence>
-        {resourceItem && <ResourceSearchModal item={resourceItem} onClose={() => setResourceItem(null)} />}
+        {resourceItem && <ResourceSearchModal key="resources" item={resourceItem} onClose={() => setResourceItem(null)} />}
+        {asking && <RequestDialog key="ask" item={asking} onClose={() => setAsking(null)} />}
       </AnimatePresence>
+    </>
+  )
+  if (!isAdmin) {
+    return (
+      <div className="relative min-h-screen pb-16">
+        <div className="mrd-ambient-bg" />
+        <CinemaNavBar user={user} backToCinema showFilters={false} />
+        <main className="mx-auto mt-4 max-w-[1440px] px-4 sm:px-8">{content}</main>
+      </div>
+    )
+  }
+  return (
+    <AppShell
+      user={user}
+      title="发现与订阅"
+      headerActions={
+        <>
+          <ResourceChannelsButton />
+          <Button
+            onClick={() => {
+              void chartsQuery.refetch()
+              void subsQuery.refetch()
+            }}
+          >
+            <RefreshIcon size={14} />
+            <span>刷新</span>
+          </Button>
+        </>
+      }
+    >
+      {content}
     </AppShell>
+  )
+}
+
+/** Watch what is there; ask for the rest. A series can always lack a season. */
+function MemberActions({ item, onAsk, onOpenMine }: { item: DiscoverChartItem; onAsk: () => void; onOpenMine: () => void }) {
+  const isMovie = item.media_kind === 'movie'
+  return (
+    <>
+      {item.media_item_id ? (
+        <Link to="/cinema/item/$itemId" params={{ itemId: item.media_item_id }} className={POSTER_ACTION}>
+          去观看
+        </Link>
+      ) : null}
+      {isMovie && item.requested ? (
+        <button type="button" onClick={onOpenMine} className={POSTER_ACTION}>
+          查看求片
+        </button>
+      ) : isMovie && item.in_library ? null : (
+        <button type="button" onClick={onAsk} className={POSTER_ACTION}>
+          求片
+        </button>
+      )}
+    </>
   )
 }
 
@@ -728,7 +696,7 @@ function SubscriptionsPanel({
   if (subscriptions.length === 0) {
     return (
       <div className="mrd-surface rounded-[24px] p-10 text-center text-xs" style={{ color: 'var(--mrd-text-secondary)' }}>
-        暂未添加任何影视追踪订阅。在「实时片单与搜索」中点击任意电影或剧集的「订阅追踪」即可在此查看缺失集与入库进展。
+        暂未添加任何影视追踪订阅。在「实时片单与搜索」中点击任意电影或剧集的「订阅」即可在此查看缺失集与入库进展。
       </div>
     )
   }
@@ -824,68 +792,63 @@ function SubscriptionsPanel({
   )
 }
 
-function RequestsPanel({
-  requests,
-  onReview,
-  reviewPending,
-}: {
-  requests: MediaRequestRecord[]
-  onReview: (id: string, decision: 'approve' | 'reject') => void
-  reviewPending: boolean
-}) {
-  if (requests.length === 0) {
+function MyRequests() {
+  const queryClient = useQueryClient()
+  const [page, setPage] = useState(1)
+  const [editing, setEditing] = useState<MediaRequest | null>(null)
+  const query = useQuery({
+    queryKey: ['requests', 'mine', page],
+    queryFn: () => fetchMediaRequests({ page, pageSize: LIST_PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+  })
+  const { items = [], total = 0 } = query.data ?? {}
+  useLastPageClamp(page, total, Boolean(query.data), setPage)
+  const remove = useMutation({
+    mutationFn: (r: MediaRequest) => deleteMediaRequest(r.id),
+    onError: (err) => notify({ kind: 'err', text: errorText(err, '操作失败') }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['requests'] })
+      void queryClient.invalidateQueries({ queryKey: ['discover', 'charts'] })
+    },
+  })
+  if (query.isError || (query.data && items.length === 0)) {
     return (
-      <div className="mrd-surface rounded-[24px] p-10 text-center text-xs" style={{ color: 'var(--mrd-text-secondary)' }}>
-        当前暂无家庭成员求片申请。
-      </div>
+      <p className="mrd-surface rounded-[24px] p-10 text-center text-xs" style={{ color: 'var(--mrd-text-secondary)' }}>
+        {query.isError ? errorText(query.error, '读取求片失败') : '还没有求过片'}
+      </p>
     )
   }
-
   return (
-    <div className="space-y-3">
-      {requests.map((req) => {
-        const meta = requestStatusMeta(req.status)
-        return (
-          <article
-            key={req.id}
-            className="mrd-surface flex flex-wrap items-center justify-between gap-3 rounded-[20px] p-4"
-          >
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold">{req.title}</h3>
-                <span
-                  className="rounded-full px-2 py-0.5 text-[10px] font-medium"
-                  style={{ backgroundColor: 'var(--mrd-bg-subtle)', color: 'var(--mrd-text-secondary)' }}
-                >
-                  {mediaKindLabel(req.media_kind, req.media_kind)}
-                </span>
-                <span
-                  className="rounded-full px-2.5 py-0.5 text-[11px] font-medium"
-                  style={{ backgroundColor: meta.bg, color: meta.color }}
-                >
-                  {meta.label}
-                </span>
-              </div>
-              <p className="mt-1 text-xs" style={{ color: 'var(--mrd-text-secondary)' }}>
-                发起成员：{req.requester_username}
-                {req.release_year ? ` · ${req.release_year} 年` : ''}
-                {req.note ? ` · 附言：${req.note}` : ''}
-              </p>
-            </div>
-
-            {req.status === 'pending' && (
-              <div className="flex items-center gap-2">
-                <Button variant="primary" disabled={reviewPending} onClick={() => onReview(req.id, 'approve')}>
-                  批准并转入追踪
-                </Button>
-                <Button disabled={reviewPending} onClick={() => onReview(req.id, 'reject')}>
-                  婉拒
-                </Button>
-              </div>
-            )}
-          </article>
-        )
-      })}
-    </div>
+    <>
+      <div className="grid gap-3 lg:grid-cols-2">
+        {items.map((r) => (
+          <RequestCard
+            key={r.id}
+            request={r}
+            actions={
+              r.status === 'approved' ? null : (
+                <>
+                  {r.status === 'pending' ? (
+                    <Button size="sm" onClick={() => setEditing(r)}>
+                      修改
+                    </Button>
+                  ) : null}
+                  {r.status === 'fulfilled' && r.media_item_id ? (
+                    <LinkButton size="sm" variant="tonal" to="/cinema/item/$itemId" params={{ itemId: r.media_item_id }}>
+                      去观看
+                    </LinkButton>
+                  ) : null}
+                  <Button size="sm" variant="danger-soft" disabled={remove.isPending} onClick={() => remove.mutate(r)}>
+                    {r.status === 'pending' ? '撤回' : '删除'}
+                  </Button>
+                </>
+              )
+            }
+          />
+        ))}
+      </div>
+      <Pager page={page} pageSize={LIST_PAGE_SIZE} total={total} onChange={setPage} />
+      <AnimatePresence>{editing && <EditRequestDialog request={editing} onClose={() => setEditing(null)} />}</AnimatePresence>
+    </>
   )
 }

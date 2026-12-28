@@ -22,6 +22,7 @@ pub mod plugins;
 pub mod presets;
 pub mod quality;
 pub mod ratings;
+pub mod requests;
 pub mod secrets;
 pub mod series_progress;
 pub mod settings;
@@ -62,10 +63,7 @@ pub use config_backup::{
     BackupWorkflowRow, ConfigBackupRepo,
 };
 pub use diagnostics::{DiagnosticCounts, DiagnosticsRepo};
-pub use discover::{
-    DiscoverRepo, MediaRequestRecord, NewMediaRequestParams, NewSubscriptionParams,
-    SubscriptionRecord,
-};
+pub use discover::{DiscoverRepo, NewSubscriptionParams, SubscriptionRecord};
 pub use error::DbError;
 pub use library_preview::{
     LibraryPreviewEpisode, LibraryPreviewFilter, LibraryPreviewItem, LibraryPreviewRepo,
@@ -106,6 +104,10 @@ pub use quality::{
     SlotFileRow,
 };
 pub use ratings::{RatingRepo, RatingTarget};
+pub use requests::{
+    MediaRequestRecord, NewMediaRequestParams, OpenRequest, RequestCounts, RequestFilter,
+    RequestRepo, WantedWork,
+};
 pub use secrets::{SecretMetadata, SecretRepo};
 pub use series_progress::{
     SeasonSubscription, SeasonTotal, SeriesProgressRecord, SeriesProgressRepo,
@@ -232,6 +234,8 @@ impl Database {
 
 #[cfg(test)]
 mod tests {
+    use uuid::Uuid;
+
     use super::*;
 
     #[test]
@@ -336,18 +340,20 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(noted.last_search_note.as_deref(), Some("note"));
-        let told = DiscoverRepo::finish_subscription(&pool, id("4"))
+        DiscoverRepo::finish_subscription(&pool, id("4"))
             .await
             .unwrap();
-        assert_eq!(told.len(), 1);
-        assert_eq!(status("4").await.unwrap(), "fulfilled");
-        assert!(
-            DiscoverRepo::delete_subscription(&pool, id("2"))
-                .await
-                .unwrap(),
-            "a requested subscription can be cancelled"
+        assert_eq!(
+            status("4").await.unwrap(),
+            "approved",
+            "the library decides when a request ends"
         );
-        assert_eq!(status("2").await.unwrap(), "approved");
+        let reopened = DiscoverRepo::delete_subscription(&pool, id("2"))
+            .await
+            .unwrap()
+            .expect("a requested subscription can be cancelled");
+        assert_eq!(reopened.len(), 1);
+        assert_eq!(status("2").await.unwrap(), "pending");
         let records = AcquisitionRepo::list(&pool, None, 10).await.unwrap();
         assert_eq!(records.len(), 3, "only the cancelled one's record is gone");
 
@@ -395,6 +401,108 @@ mod tests {
             .await
             .unwrap();
         assert_eq!((work["a"], work["b"]), (3, 2));
+        let each = AcquisitionRepo::points_spent_on_each(&pool, &["tmdb:tv:4".to_owned()])
+            .await
+            .unwrap();
+        let row = |channel: &str, points| {
+            let text = |s: &str| s.to_owned();
+            (text("tmdb:tv:4"), text(channel), text("r"), points)
+        };
+        assert_eq!(each, [row("a", 3), row("b", 2)]);
+
+        requests_run_their_course(&pool, id("3")).await;
+    }
+
+    /// Two people ask for the same season: one approval covers both, and so does its arrival.
+    async fn requests_run_their_course(pool: &PgPool, subscription: Uuid) {
+        let person = |n: u128| Uuid::from_u128(n);
+        sqlx::query(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ($1, 'v', 'x', 'member')",
+        )
+        .bind(person(2))
+        .execute(pool)
+        .await
+        .unwrap();
+        let ask = |requester_id, season| NewMediaRequestParams {
+            requester_id,
+            media_source: "tmdb",
+            media_external_id: "9",
+            media_kind: "tv",
+            title: "show",
+            original_title: None,
+            release_year: Some(2026),
+            poster_path: None,
+            season: Some(season),
+            note: None,
+        };
+        let create = async |who, season| {
+            RequestRepo::create(pool, &ask(person(who), season))
+                .await
+                .unwrap()
+        };
+        let mine = create(1, 2).await.unwrap();
+        assert!(create(1, 2).await.is_none(), "asked for already");
+        let theirs = create(2, 2).await.unwrap();
+        let other = create(2, 1).await.unwrap();
+        assert!(
+            RequestRepo::edit(pool, other, Some(2), None, None)
+                .await
+                .is_err(),
+            "changing it into one asked for already"
+        );
+
+        let mut both = RequestRepo::approve(pool, mine, Some(person(1)), Some(subscription), None)
+            .await
+            .unwrap();
+        both.sort_unstable();
+        let mut expected = [mine, theirs];
+        expected.sort_unstable();
+        assert_eq!(both, expected);
+        let found = RequestRepo::find(pool, theirs).await.unwrap().unwrap();
+        assert_eq!(found.status, "approved");
+        assert_eq!(found.subscription_id, Some(subscription));
+
+        let season = |season| WantedWork {
+            media_source: "tmdb".to_owned(),
+            media_external_id: "9".to_owned(),
+            is_movie: false,
+            season: Some(season),
+        };
+        let wanted = RequestRepo::wanted_works(pool).await.unwrap();
+        assert!(wanted.contains(&season(1)) && wanted.contains(&season(2)));
+        let done = RequestRepo::fulfill(pool, &season(2)).await.unwrap();
+        assert_eq!(done.len(), 2);
+        assert_eq!(
+            RequestRepo::find(pool, other)
+                .await
+                .unwrap()
+                .unwrap()
+                .status,
+            "pending",
+            "the other season is still missing"
+        );
+        assert!(create(1, 2).await.is_some(), "it can be asked for again");
+
+        RequestRepo::set_status(pool, other, person(1), "rejected", Some("no"))
+            .await
+            .unwrap();
+        let counts = RequestRepo::counts(pool, Some(person(2))).await.unwrap();
+        assert_eq!((counts.total, counts.rejected, counts.fulfilled), (2, 1, 1));
+        let filter = RequestFilter {
+            requester: Some(person(2)),
+            status: Some("rejected"),
+        };
+        let list = RequestRepo::list(pool, filter, 0, 10).await.unwrap();
+        assert_eq!(list[0].reply.as_deref(), Some("no"));
+        RequestRepo::set_status(pool, other, person(1), "pending", None)
+            .await
+            .unwrap();
+        let reopened = RequestRepo::find(pool, other).await.unwrap().unwrap();
+        assert_eq!(
+            (reopened.status.as_str(), reopened.reply),
+            ("pending", None)
+        );
+        assert!(RequestRepo::delete(pool, other).await.unwrap());
     }
 
     #[tokio::test]

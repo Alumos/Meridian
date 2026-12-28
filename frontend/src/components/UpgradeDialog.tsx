@@ -149,7 +149,7 @@ function OfferRow({
         <CheckIcon size={16} className="mx-4 shrink-0" style={{ color: 'var(--mrd-success)' }} />
       ) : (
         <Button size="sm" variant="primary" disabled={disabled} onClick={onTake}>
-          {pending ? '获取中…' : offer.cost > 0 ? `${offer.cost} 积分获取` : '获取'}
+          {pending ? '获取中…' : offer.cost > 0 ? `${offer.cost} ${offer.unit}获取` : '获取'}
         </Button>
       )}
     </li>

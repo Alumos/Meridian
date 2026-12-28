@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from './Button'
 import { Dialog } from './Dialog'
-import { ChevronRightIcon, SettingsIcon } from './Icons'
+import { ArrowDownIcon, ArrowUpIcon, SettingsIcon } from './Icons'
 import { Switch } from './Switch'
 import {
   fetchResourceChannels,
@@ -50,12 +50,13 @@ function ResourceChannelsDialog({ open, onClose }: { open: boolean; onClose: () 
     mutationFn: () =>
       updateResourceChannels(
         channels.map(
-          ({ slug, enabled, per_release, per_day, per_title }): ChannelConfig => ({
+          ({ slug, enabled, per_release, per_day, per_title, unit }): ChannelConfig => ({
             slug,
             enabled,
             per_release,
             per_day,
             per_title,
+            unit,
           }),
         ),
       ),
@@ -67,9 +68,9 @@ function ResourceChannelsDialog({ open, onClose }: { open: boolean; onClose: () 
 
   const change = (index: number, patch: Partial<ResourceChannel>) =>
     setDraft(channels.map((c, i) => (i === index ? { ...c, ...patch } : c)))
-  const raise = (index: number) => {
+  const move = (index: number, to: number) => {
     const next = [...channels]
-    next.splice(index - 1, 0, ...next.splice(index, 1))
+    next.splice(to, 0, ...next.splice(index, 1))
     setDraft(next)
   }
   const error = query.error ?? save.error
@@ -111,22 +112,39 @@ function ResourceChannelsDialog({ open, onClose }: { open: boolean; onClose: () 
                 {i + 1}
               </span>
               <span className="min-w-0 flex-1 truncate text-sm font-medium">{c.name}</span>
-              <button
-                type="button"
-                disabled={i === 0}
-                onClick={() => raise(i)}
-                aria-label={`把${c.name}往前移`}
-                className="cursor-pointer rounded-lg p-1.5 hover:bg-[var(--mrd-bg-surface)] disabled:invisible"
-                style={{ color: 'var(--mrd-text-secondary)' }}
-              >
-                <ChevronRightIcon size={14} style={{ transform: 'rotate(-90deg)' }} />
-              </button>
+              {channels.length > 1 ? (
+                <span className="flex">
+                  <Button size="icon-sm" variant="ghost" disabled={i === 0} aria-label={`把${c.name}往前移`} onClick={() => move(i, i - 1)}>
+                    <ArrowUpIcon size={14} />
+                  </Button>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    disabled={i === channels.length - 1}
+                    aria-label={`把${c.name}往后移`}
+                    onClick={() => move(i, i + 1)}
+                  >
+                    <ArrowDownIcon size={14} />
+                  </Button>
+                </span>
+              ) : null}
               <Switch checked={c.enabled} onChange={(enabled) => change(i, { enabled })} label={`使用${c.name}`} />
             </div>
             <div
-              className="mt-3 grid grid-cols-3 gap-2.5 transition-opacity"
+              className="mt-3 grid grid-cols-2 gap-2.5 transition-opacity sm:grid-cols-4"
               style={{ opacity: c.enabled ? 1 : 0.45 }}
             >
+              <label className="min-w-0 text-[11px]" style={{ color: 'var(--mrd-text-secondary)' }}>
+                <span className="block truncate pb-1">货币名称</span>
+                <input
+                  value={c.unit}
+                  maxLength={8}
+                  disabled={!c.enabled}
+                  placeholder="积分"
+                  onChange={(e) => change(i, { unit: e.target.value })}
+                  className="mrd-input w-full px-2.5 py-1.5 text-xs"
+                />
+              </label>
               {LIMITS.map(([field, label]) => (
                 <LimitField
                   key={field}

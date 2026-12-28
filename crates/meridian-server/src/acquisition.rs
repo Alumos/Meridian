@@ -15,13 +15,13 @@ use meridian_db::{
     StorageAndLibraryRepo, SubscriptionRecord, SystemSettingsRepo,
 };
 use meridian_media::{
-    DEFAULT_SCAN_MAX_ITEMS, OrganizeActionMode, OrganizeScanRequest, PrecheckCandidate,
+    ChosenWork, DEFAULT_SCAN_MAX_ITEMS, OrganizeActionMode, OrganizeScanRequest, PrecheckCandidate,
     ScanSourceMode, WashingEvaluation, decide_upgrade, parse_media_filename, release_names_title,
 };
 use meridian_plugin_host::{Notification, OFFLINE115_PLUGIN_ID, ResourceCandidate, ResourceQuery};
 use meridian_plugin_sdk::PluginCapability;
 use p115_client::OfflineTaskStatus;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 use tokio::sync::watch;
@@ -52,7 +52,7 @@ const MISSING_TASK_GRACE: time::Duration = time::Duration::minutes(30);
 /// Indexing runs that end within this long are answered by one subscription refresh.
 const REFRESH_DELAY: Duration = Duration::from_secs(5);
 /// `downloader_plugin_id` of a 115 share saved into the pending folder.
-const SHARE_DOWNLOADER: &str = "p115-share";
+pub(crate) const SHARE_DOWNLOADER: &str = "p115-share";
 /// `downloader_plugin_id` of a 115 remote-signed rapid upload.
 pub(crate) const RAPID_DOWNLOADER: &str = "p115-rapid";
 const ORGANIZE_DELAY_SECS: i32 = 20;
@@ -429,6 +429,8 @@ pub(crate) struct Pick {
     pub score: i32,
     /// Points unlocking it costs; for a rapid-upload pack, its share for the wanted episodes.
     pub cost: u32,
+    /// What its channel calls the points.
+    pub unit: String,
 }
 
 impl Pick {
@@ -597,7 +599,8 @@ pub(crate) async fn search_all(
 #[derive(Default)]
 struct Chosen {
     picks: Vec<Pick>,
-    too_dear: Option<u32>,
+    /// With its currency.
+    too_dear: Option<(u32, String)>,
 }
 
 /// Price of `c` when only `wanted` of its files are taken: rapid uploads are charged per file.
@@ -659,6 +662,7 @@ pub(crate) async fn rate(
                 is_pack,
                 score: 0,
                 cost,
+                unit: channels.list[rank].config.unit.clone(),
             });
         }
     }
@@ -722,6 +726,7 @@ async fn choose(
         .collect();
     let wanted = w.season.map(|_| w.episodes.as_slice());
     let (order, too_dear) = select(&offers, wanted, close, budget);
+    let too_dear = too_dear.map(|i| (admitted[i].cost, admitted[i].unit.clone()));
     let mut admitted: Vec<Option<Pick>> = admitted.into_iter().map(Some).collect();
     Chosen {
         picks: order
@@ -760,16 +765,16 @@ impl Offer {
 
 /// Picks one release for a movie, or releases covering the `wanted` episodes of a season: the
 /// best affordable quality wins, and among those less than `close` points of score behind it the
-/// preferred channel, then the cheapest one, counted per episode it adds. Returns the picks in order, and the lowest price
-/// seen over the points limits.
+/// preferred channel, then the cheapest one, counted per episode it adds. Returns the picks in order, and the cheapest
+/// offer seen over the points limits.
 fn select(
     offers: &[Offer],
     wanted: Option<&[i32]>,
     close: i32,
     budget: &mut Budget,
-) -> (Vec<usize>, Option<u32>) {
+) -> (Vec<usize>, Option<usize>) {
     let mut chosen: Vec<usize> = Vec::new();
-    let mut too_dear: Option<u32> = None;
+    let mut too_dear: Option<usize> = None;
     let mut covered: HashSet<i32> = HashSet::new();
     loop {
         // Index, offer and how many episodes it would add.
@@ -786,7 +791,8 @@ fn select(
             if budget.allows(&o.channel, o.cost) {
                 open.push((i, o, adds));
             } else {
-                too_dear = Some(too_dear.map_or(o.cost, |c| c.min(o.cost)));
+                too_dear =
+                    Some(too_dear.map_or(i, |c| if o.cost < offers[c].cost { i } else { c }));
             }
         }
         let Some(best) = open.iter().map(|(_, o, _)| o.score).max() else {
@@ -989,6 +995,7 @@ async fn save_share(
         file_ids,
         target_cid: cid.clone(),
         organize_after: true,
+        work: None,
     };
     start_share_receive(state, req, "acquisition")
         .await
@@ -997,10 +1004,13 @@ async fn save_share(
 }
 
 /// Submits `magnet`; returns the downloader's task id.
+/// `folder` is made below a downloader plugin's own save folder; the 115 cloud download has its
+/// folder in `dl`.
 pub(crate) async fn submit(
     state: &AppState,
     dl: &Downloader,
     magnet: &str,
+    folder: &str,
 ) -> Result<String, String> {
     match dl {
         Downloader::Offline115 {
@@ -1036,7 +1046,7 @@ pub(crate) async fn submit(
         }
         Downloader::Plugin(inst) => state
             .plugin_runtime
-            .submit_download(inst, magnet, "", TAG)
+            .submit_download(inst, magnet, folder, TAG)
             .await
             .map_err(|e| e.to_string()),
     }
@@ -1070,7 +1080,7 @@ async fn submit_rapid_pick(
     let channel = &pick.search_instance;
     let trimmed = match trim_plan(state, w, pick, plan).await {
         Ok((_, _, cost)) if !budget.settle(&channel.instance_slug, pick.cost, cost) => {
-            Err(format!("实际需要 {cost} 积分，超出上限"))
+            Err(format!("实际需要 {cost} {}，超出上限", pick.unit))
         }
         trimmed => trimmed,
     };
@@ -1140,6 +1150,7 @@ async fn submit_rapid_pick(
             level: "info".to_owned(),
             card: None,
             digest: Vec::new(),
+            requests: Vec::new(),
         },
     );
     Ok(Submitted::Yes)
@@ -1184,7 +1195,7 @@ pub(crate) async fn submit_pick(
     let dl = routes.downloader.as_ref().filter(|_| !shared);
     let task = match (&link, dl, &routes.save) {
         (Err(e), _, _) => Err(e.clone()),
-        (Ok(l), Some(dl), _) => submit(state, dl, l).await.map(Some),
+        (Ok(l), Some(dl), _) => submit(state, dl, l, "").await.map(Some),
         (Ok(l), None, Some(save)) if shared => save_share(state, save, l).await.map(|()| None),
         (Ok(_), None, _) if shared => Err("请先设置 115 待整理目录".to_owned()),
         (Ok(_), None, _) => Err("没有开启的下载插件".to_owned()),
@@ -1237,6 +1248,7 @@ pub(crate) async fn submit_pick(
             level: "info".to_owned(),
             card: None,
             digest: Vec::new(),
+            requests: Vec::new(),
         },
     );
     Ok(Submitted::Yes)
@@ -1284,8 +1296,8 @@ pub(crate) async fn fetch_wanted(
         format!("已找到并获取 {taken} 个资源")
     } else if let Some(err) = problem {
         format!("找到资源但没能获取：{err}")
-    } else if let Some(points) = too_dear {
-        format!("找到的资源最低需要 {points} 积分，超出渠道的消费上限")
+    } else if let Some((points, unit)) = too_dear {
+        format!("找到的资源最低需要 {points} {unit}，超出渠道的消费上限")
     } else if let Some(err) = search_error {
         format!("搜索失败：{err}")
     } else {
@@ -1425,8 +1437,15 @@ pub(crate) async fn served_by(
 /// Where a finished download is organized from.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum OrganizeTarget {
-    Cloud { account_id: Uuid, cid: String },
-    Local { dir: String },
+    Cloud {
+        account_id: Uuid,
+        cid: String,
+        /// What `cid` holds, when it was made for one work.
+        work: Option<ChosenWork>,
+    },
+    Local {
+        dir: String,
+    },
 }
 
 fn organize_target(a: &AcquisitionRecord) -> Option<OrganizeTarget> {
@@ -1437,6 +1456,10 @@ fn organize_target(a: &AcquisitionRecord) -> Option<OrganizeTarget> {
         return Some(OrganizeTarget::Cloud {
             account_id: account.parse().ok()?,
             cid: cid.to_owned(),
+            work: a
+                .target
+                .get("work")
+                .and_then(|w| ChosenWork::deserialize(w).ok()),
         });
     }
     a.target
@@ -1450,7 +1473,11 @@ fn organize_target(a: &AcquisitionRecord) -> Option<OrganizeTarget> {
 
 async fn organize(state: &AppState, target: OrganizeTarget) {
     let scan = match target {
-        OrganizeTarget::Cloud { account_id, cid } => OrganizeScanRequest {
+        OrganizeTarget::Cloud {
+            account_id,
+            cid,
+            work,
+        } => OrganizeScanRequest {
             source_mode: ScanSourceMode::P115Dir,
             action_mode: OrganizeActionMode::Organize,
             library_id: None,
@@ -1460,6 +1487,7 @@ async fn organize(state: &AppState, target: OrganizeTarget) {
             max_items: DEFAULT_SCAN_MAX_ITEMS,
             run_probe: None,
             share: None,
+            work,
         },
         OrganizeTarget::Local { dir } => OrganizeScanRequest {
             source_mode: ScanSourceMode::LocalDir,
@@ -1471,6 +1499,7 @@ async fn organize(state: &AppState, target: OrganizeTarget) {
             max_items: DEFAULT_SCAN_MAX_ITEMS,
             run_probe: None,
             share: None,
+            work: None,
         },
     };
     if let Err(err) =
@@ -1645,6 +1674,7 @@ pub async fn track_downloads(state: &AppState) -> Result<TrackReport, String> {
                             level: "warning".to_owned(),
                             card: None,
                             digest: Vec::new(),
+                            requests: Vec::new(),
                         },
                     );
                 }
@@ -1824,9 +1854,9 @@ mod tests {
         // The release over the limit does not set the bar for the others.
         assert_eq!(
             movie(&[(700, 20), (610, 8), (560, 2)], 10),
-            (vec![2], Some(20))
+            (vec![2], Some(0))
         );
-        assert_eq!(movie(&[(610, 8), (400, 5)], 0), (vec![], Some(5)));
+        assert_eq!(movie(&[(610, 8), (400, 5)], 0), (vec![], Some(1)));
     }
 
     #[test]

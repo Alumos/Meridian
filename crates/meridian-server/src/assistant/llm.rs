@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use super::flow::{self, Out};
 use super::logs;
+use super::request_cards;
 use super::web::WebOut;
 use crate::state::AppState;
 
@@ -62,9 +63,9 @@ fn system_prompt() -> String {
         .unwrap_or_default();
     format!(
         "你是 Meridian 私有媒体库后台里的助手，当前时间 {now}（UTC）。\n\
-         你只能读取信息，不能修改 Meridian 的任何设置、文件、媒体库或任务。转存、分享入库、离线下载、订阅这些操作只能由用户自己完成：\
+         你只能读取信息，不能修改 Meridian 的任何设置、文件、媒体库或任务。转存、分享入库、离线下载、订阅、同意或拒绝求片这些操作只能由用户自己完成：\
          在对话里粘贴网盘分享链接、磁力链或 ed2k 链接，或者在搜索结果下点按钮。用户要你做这些事时，告诉他怎么操作，不要假装已经做了。\n\
-         工具说明：search_titles、recent_indexed、download_tasks 的结果会直接以卡片或按钮展示给用户，你不必重复列出；\
+         工具说明：search_titles、recent_indexed、download_tasks、list_requests 的结果会直接以卡片或按钮展示给用户，你不必重复列出；\
          read_app_logs、read_emby_errors、read_failed_jobs 返回的日志只给你看。\n\
          排查问题时先读日志再下结论，引用关键的日志行，不要编造日志里没有的内容；日志不够时说明还需要哪些信息。\
          日志里的 IP、邮箱和长令牌已被隐藏，不要追问它们的原值。\n\
@@ -99,6 +100,14 @@ fn tool_specs() -> Value {
             "function": {
                 "name": "download_tasks",
                 "description": "展示正在进行的下载任务和进度。",
+                "parameters": { "type": "object", "properties": {} }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "list_requests",
+                "description": "以按钮列表展示家人待处理的求片，用户可以点开后同意、拒绝、选资源或发链接。",
                 "parameters": { "type": "object", "properties": {} }
             }
         },
@@ -438,6 +447,10 @@ async fn run_tool(out: &WebOut, call: &ToolCall, used: &mut Vec<String>) -> Stri
             Ok(n) => format!("已展示 {n} 个下载任务"),
             Err(err) => format!("读取失败：{err}"),
         },
+        "list_requests" => match request_cards::list(&wrapped).await {
+            Ok(n) => format!("已展示 {n} 条待处理的求片"),
+            Err(err) => format!("读取失败：{err}"),
+        },
         "read_app_logs" => {
             let level = args
                 .get("level")
@@ -575,6 +588,7 @@ mod tests {
                 "search_titles",
                 "recent_indexed",
                 "download_tasks",
+                "list_requests",
                 "read_app_logs",
                 "read_emby_errors",
                 "read_failed_jobs"

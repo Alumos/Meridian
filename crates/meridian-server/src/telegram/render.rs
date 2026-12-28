@@ -11,6 +11,7 @@ const CAPTION_LIMIT: usize = 1024;
 pub const PHOTO_ID: &str = "cover";
 
 pub const MENU_SEARCH: &str = "🔍 搜片";
+pub const MENU_REQUESTS: &str = "🙋 求片";
 pub const MENU_RECENT: &str = "🆕 最近入库";
 pub const MENU_TASKS: &str = "📥 下载任务";
 pub const MENU_HELP: &str = "❓ 帮助";
@@ -64,7 +65,7 @@ pub fn tmdb_url(kind: &str, id: &str) -> String {
 #[must_use]
 pub fn menu_keyboard() -> Value {
     json!({
-        "keyboard": [[MENU_SEARCH, MENU_RECENT], [MENU_TASKS, MENU_HELP]],
+        "keyboard": [[MENU_SEARCH, MENU_REQUESTS], [MENU_RECENT, MENU_TASKS], [MENU_HELP]],
         "resize_keyboard": true,
         "is_persistent": true,
         "input_field_placeholder": "片名、网盘分享链接或磁力链",

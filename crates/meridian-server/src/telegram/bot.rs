@@ -2,7 +2,7 @@
 //!
 //! The conversation itself lives in [`crate::assistant::flow`]. Button payloads are limited to
 //! 64 bytes, so the actions of a message are kept in memory for [`PENDING_TTL`] and buttons
-//! carry `a:id:index`.
+//! carry `a:id:index`. Those of media requests carry the request itself and work at any time.
 
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,6 +14,7 @@ use tokio::sync::watch;
 use super::api::BotApi;
 use super::render::{self, esc};
 use crate::assistant::flow::{self, Action, Buttons, MsgRef, Out, Reply};
+use crate::assistant::request_cards;
 use crate::state::{AppState, ExpiringStore};
 
 const POLL_TIMEOUT_SECS: u32 = 25;
@@ -42,7 +43,7 @@ fn take(id: &str) -> bool {
 }
 
 /// Inline keyboard of `buttons`, their actions kept in the store.
-fn keyboard(buttons: Buttons) -> Option<Value> {
+pub(super) fn keyboard(buttons: Buttons) -> Option<Value> {
     if buttons.is_empty() {
         return None;
     }
@@ -51,17 +52,28 @@ fn keyboard(buttons: Buttons) -> Option<Value> {
     for row in buttons {
         let mut labels = Vec::with_capacity(row.len());
         for (label, action) in row {
-            labels.push((label, actions.len()));
-            actions.push(action);
+            if let Action::Request { id, op } = action {
+                labels.push((label, Err(request_cards::callback_data(id, op))));
+            } else {
+                labels.push((label, Ok(actions.len())));
+                actions.push(action);
+            }
         }
         rows.push(labels);
     }
-    let id = put(actions);
+    let id = if actions.is_empty() {
+        String::new()
+    } else {
+        put(actions)
+    };
     Some(render::inline(
         rows.into_iter()
             .map(|row| {
                 row.into_iter()
-                    .map(|(label, n)| (label, format!("a:{id}:{n}")))
+                    .map(|(label, target)| match target {
+                        Ok(n) => (label, format!("a:{id}:{n}")),
+                        Err(data) => (label, data),
+                    })
                     .collect()
             })
             .collect(),
@@ -77,6 +89,10 @@ pub struct TgOut {
 }
 
 impl TgOut {
+    pub(crate) const fn chat(&self) -> i64 {
+        self.chat
+    }
+
     pub(crate) async fn send(&self, reply: Reply) -> Result<MsgRef, String> {
         let markup = if reply.menu {
             Some(render::menu_keyboard())
@@ -116,6 +132,7 @@ async fn setup(api: &BotApi) {
     let commands = json!({
         "commands": [
             { "command": "search", "description": "搜片" },
+            { "command": "requests", "description": "处理求片" },
             { "command": "recent", "description": "最近入库" },
             { "command": "tasks", "description": "下载任务" },
             { "command": "help", "description": "帮助" }
@@ -274,8 +291,11 @@ async fn handle_update(state: AppState, api: BotApi, chats: &[i64], update: Valu
     }
 }
 
-/// The action of a pressed button (`a:id:index`); one that uses up its message is taken out.
+/// The action of a pressed button (`a:id:index`, or a request's); one that uses up its message is taken out.
 fn pressed(data: &str) -> Option<Action> {
+    if let Some(action) = request_cards::parse_callback(data) {
+        return Some(action);
+    }
     let mut parts = data.split(':');
     if parts.next() != Some("a") {
         return None;
@@ -306,6 +326,7 @@ mod tests {
             link: "https://115cdn.com/s/swabc123".to_owned(),
             receive_code: None,
             plugin_drive: false,
+            request: None,
         };
         let id = put(vec![receive.clone(), receive]);
         assert!(pressed(&format!("a:{id}:1")).is_some());

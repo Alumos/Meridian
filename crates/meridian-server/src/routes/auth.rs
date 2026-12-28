@@ -46,6 +46,7 @@ pub struct SessionUserInfo {
     pub max_concurrent_streams: i32,
     pub personal_p115_acct_id: Option<Uuid>,
     pub playback_account_policy: String,
+    pub can_request: bool,
 }
 
 /// Response payload for `POST /api/v1/auth/login`.
@@ -131,6 +132,7 @@ pub async fn login(
                 max_concurrent_streams: user.max_concurrent_streams,
                 personal_p115_acct_id: user.personal_p115_acct_id,
                 playback_account_policy: user.playback_account_policy,
+                can_request: user.can_request,
             },
             expires_at,
         },
@@ -181,6 +183,7 @@ pub async fn me(RequestId(request_id): RequestId, auth: AuthUser) -> ApiSuccess<
             max_concurrent_streams: auth.max_concurrent_streams,
             personal_p115_acct_id: auth.personal_p115_acct_id,
             playback_account_policy: auth.playback_account_policy,
+            can_request: auth.can_request,
         },
         request_id,
     )

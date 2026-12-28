@@ -806,6 +806,7 @@ pub async fn run_p115_rapid_job(
             max_items: DEFAULT_SCAN_MAX_ITEMS,
             run_probe: None,
             share: None,
+            work: None,
         };
         if let Err(err) =
             crate::routes::media::enqueue_scan_job(state, scan, ORGANIZE_DELAY_SECS, "p115-rapid")

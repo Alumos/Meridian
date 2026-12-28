@@ -335,6 +335,7 @@ mod tests {
             link: "https://115cdn.com/s/swabc123".to_owned(),
             receive_code: Some("ADSB".to_owned()),
             plugin_drive: false,
+            request: None,
         };
         let buttons = vec![vec![("📥 转存入库".to_owned(), action)]];
         let row = AssistantMessageRow {

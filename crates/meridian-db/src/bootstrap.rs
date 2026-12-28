@@ -93,6 +93,7 @@ pub async fn bootstrap_instance(
             max_concurrent_streams: 8,
             personal_p115_acct_id: None,
             playback_account_policy: "prefer",
+            can_request: false,
         },
     )
     .await?;

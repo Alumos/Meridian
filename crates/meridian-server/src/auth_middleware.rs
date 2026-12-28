@@ -30,11 +30,30 @@ pub struct AuthUser {
     pub max_concurrent_streams: i32,
     pub personal_p115_acct_id: Option<Uuid>,
     pub playback_account_policy: String,
+    pub can_request: bool,
+}
+
+impl AuthUser {
+    #[must_use]
+    pub fn is_admin(&self) -> bool {
+        self.role == UserRole::SuperAdmin
+    }
+
+    /// Whether their account may see `library`; an empty list allows all of them.
+    #[must_use]
+    pub fn sees_library(&self, library: Uuid) -> bool {
+        self.allowed_library_ids.is_empty() || self.allowed_library_ids.contains(&library)
+    }
 }
 
 /// Authenticated caller verified to hold [`UserRole::SuperAdmin`].
 #[derive(Debug, Clone)]
 pub struct AdminUser(pub AuthUser);
+
+/// Authenticated caller who may browse the discovery page and request titles: an administrator,
+/// or someone an administrator allowed to.
+#[derive(Debug, Clone)]
+pub struct RequestUser(pub AuthUser);
 
 /// Resolves an active session through L1 `Moka` -> L2 `Valkey` -> `PostgreSQL`.
 pub(crate) async fn resolve_active_session(
@@ -84,6 +103,7 @@ pub(crate) async fn resolve_active_session(
         max_concurrent_streams: record.max_concurrent_streams,
         personal_p115_acct_id: record.personal_p115_acct_id,
         playback_account_policy: record.playback_account_policy,
+        can_request: record.can_request,
         expires_at: record.expires_at,
     };
     state.session_cache.insert(token_hash, cached.clone()).await;
@@ -135,6 +155,7 @@ impl FromRequestParts<AppState> for AuthUser {
             max_concurrent_streams: session.max_concurrent_streams,
             personal_p115_acct_id: session.personal_p115_acct_id,
             playback_account_policy: session.playback_account_policy,
+            can_request: session.can_request,
         })
     }
 }
@@ -153,6 +174,27 @@ impl FromRequestParts<AppState> for AdminUser {
                 .unwrap_or_else(|_| RequestId(format!("req_{}", Uuid::now_v7())));
             return Err(ApiError::forbidden(
                 "仅超级管理员可执行此系统配置操作",
+                &request_id,
+            ));
+        }
+        Ok(Self(user))
+    }
+}
+
+impl FromRequestParts<AppState> for RequestUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let user = AuthUser::from_request_parts(parts, state).await?;
+        if !user.is_admin() && !user.can_request {
+            let RequestId(request_id) = RequestId::from_request_parts(parts, state)
+                .await
+                .unwrap_or_else(|_| RequestId(format!("req_{}", Uuid::now_v7())));
+            return Err(ApiError::forbidden(
+                "管理员还没有为你开启求片权限",
                 &request_id,
             ));
         }

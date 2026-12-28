@@ -6,6 +6,7 @@ import {
   DashboardIcon,
   FilmIcon,
   FolderIcon,
+  InboxIcon,
   LibraryIcon,
   PuzzleIcon,
   SettingsIcon,
@@ -29,6 +30,7 @@ export interface NavItem {
     | '/files'
     | '/presets'
     | '/discover'
+    | '/requests'
     | '/automation'
     | '/plugins'
     | '/users'
@@ -53,7 +55,8 @@ const PRIMARY_NAV: NavItem[] = [
 ]
 
 const SECONDARY_NAV: NavItem[] = [
-  { to: '/discover', label: '发现与订阅', keywords: 'discover 榜单 求片 搜片', icon: <CompassIcon size={17} /> },
+  { to: '/discover', label: '发现与订阅', keywords: 'discover 榜单 搜片', icon: <CompassIcon size={17} /> },
+  { to: '/requests', label: '求片管理', keywords: 'request 家人 审批', icon: <InboxIcon size={17} /> },
   { to: '/automation', label: '自动化', keywords: 'workflow 工作流 定时', icon: <WorkflowIcon size={17} /> },
   { to: '/plugins', label: '插件中心', keywords: 'plugins 市场 扩展', icon: <PuzzleIcon size={17} /> },
 ]

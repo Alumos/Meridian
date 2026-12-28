@@ -146,7 +146,7 @@ impl Picker {
                 },
             );
             if let Some(p) = self.points(i) {
-                facts.push(format!("{p} 积分"));
+                facts.push(format!("{p} {}", self.results.unit));
             }
             if self.taken.contains(&i) {
                 facts.push("已获取".to_owned());
@@ -206,7 +206,7 @@ impl Picker {
             let points: u64 = self.ticked.iter().filter_map(|i| self.points(*i)).sum();
             let mut label = format!("📥 获取所选 {} 项", self.ticked.len());
             if points > 0 {
-                let _ = write!(label, " · {points} 积分");
+                let _ = write!(label, " · {points} {}", self.results.unit);
             }
             rows.push(vec![(label, pick(Pick::Take))]);
         }
@@ -272,7 +272,10 @@ async fn take_ticked(out: &Out, list: &mut Picker) -> Result<(), String> {
                 account_id,
                 link,
                 receive_code,
-            }) => share_preview(out, account_id, link, receive_code).await,
+            }) => {
+                let request = list.media.as_ref().and_then(|m| m.request);
+                share_preview(out, account_id, link, receive_code, request).await
+            }
             Ok(TakeOutcome::Download { downloader }) => {
                 downloads.push((title.clone(), downloader));
                 Ok(())
@@ -296,7 +299,7 @@ async fn take_ticked(out: &Out, list: &mut Picker) -> Result<(), String> {
         out.watch().await;
         let _ = write!(
             text,
-            "✅ 已交给{}下载 {} 项",
+            "✅ 已交给 {} 下载 {} 项",
             esc(downloader),
             downloads.len()
         );
@@ -364,6 +367,7 @@ mod tests {
             SourceResults {
                 instance_id: Uuid::nil(),
                 name: "蜜柑计划".to_owned(),
+                unit: "魔力".to_owned(),
                 releases,
                 error: None,
             },
@@ -384,7 +388,7 @@ mod tests {
         assert_eq!(rows[0][0].0, "✅ 11");
         assert_eq!(rows[2].len(), 3);
         assert_eq!(
-            rows[3][0].0, "📥 获取所选 12 项 · 33 积分",
+            rows[3][0].0, "📥 获取所选 12 项 · 33 魔力",
             "the unlocked release costs nothing"
         );
         p.apply(Pick::TogglePage);

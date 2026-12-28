@@ -19,10 +19,13 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use tokio::sync::watch;
 
+use crate::assistant::flow::Action;
+use crate::assistant::request_cards::{self, RequestOp};
 use crate::library_covers::LibraryCovers;
 use crate::notifications::{indexed_notification, media_card};
 use crate::state::AppState;
 use api::{BotApi, Photo, TgError};
+use render::esc;
 
 /// Width the artwork is scaled to before it is uploaded.
 const PHOTO_WIDTH: u32 = 1280;
@@ -122,6 +125,30 @@ async fn send_notification(
     chat: i64,
     msg: &Notification,
 ) -> Result<(), TgError> {
+    if !msg.requests.is_empty() {
+        let card = MediaCard {
+            image_url: msg.poster_url.clone(),
+            ..MediaCard::default()
+        };
+        let buttons = match &msg.requests[..] {
+            [(id, _)] => request_cards::buttons(*id, "pending"),
+            several => several
+                .iter()
+                .map(|(id, label)| {
+                    let show = Action::Request {
+                        id: *id,
+                        op: RequestOp::Show,
+                    };
+                    (label.clone(), show)
+                })
+                .collect::<Vec<_>>()
+                .chunks(3)
+                .map(<[_]>::to_vec)
+                .collect(),
+        };
+        let caption = format!("🙋 <b>{}</b>\n{}", esc(&msg.title), esc(&msg.body));
+        return send_card(state, api, chat, &card, &caption, bot::keyboard(buttons)).await;
+    }
     match &msg.card {
         Some(card) => {
             let tag = if msg.topic == "media.indexed" {

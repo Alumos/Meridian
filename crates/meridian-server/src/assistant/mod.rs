@@ -8,6 +8,7 @@ pub mod flow;
 pub mod llm;
 pub mod logs;
 pub mod picker;
+pub mod request_cards;
 pub mod web;
 
 use std::collections::HashMap;

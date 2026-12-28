@@ -22,6 +22,7 @@ pub mod plugins;
 pub mod presets;
 pub mod quality;
 pub mod ratings;
+pub mod relink;
 pub mod requests;
 pub mod secrets;
 pub mod series_progress;
@@ -104,6 +105,7 @@ pub use quality::{
     SlotFileRow,
 };
 pub use ratings::{RatingRepo, RatingTarget};
+pub use relink::{DriveFile, LoggedFile, LostFile, RelinkRepo};
 pub use requests::{
     MediaRequestRecord, NewMediaRequestParams, OpenRequest, RequestCounts, RequestFilter,
     RequestRepo, WantedWork,

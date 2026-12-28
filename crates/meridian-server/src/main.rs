@@ -144,7 +144,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     tokio::spawn({
         let state = state.clone();
-        async move { meridian_server::cloud_drive::sync_drives_logged(&state).await }
+        async move {
+            meridian_server::cloud_drive::sync_drives_logged(&state).await;
+            meridian_server::account_relink::queue_first(&state).await;
+        }
     });
 
     let shutdown_rx = state.shutdown.subscribe();

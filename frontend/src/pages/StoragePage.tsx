@@ -794,7 +794,7 @@ function RemoveAccountDialog({
           <>
             {impact.titles > 0 && (
               <p style={{ color: 'var(--mrd-danger)' }}>
-                {impact.titles} 部作品的文件在这个账号里，删除后无法播放。要恢复，得重新添加账号并重新扫描媒体库。
+                {impact.titles} 部作品的文件在这个账号里，删除后无法播放。重新添加同一个 115 号会自动恢复。
               </p>
             )}
             {impact.holds_workspace && <p>默认目录属于这个账号。重新添加同一个 115 号会自动接上，换别的号要重新选择。</p>}

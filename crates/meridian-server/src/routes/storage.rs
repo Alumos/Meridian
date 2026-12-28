@@ -220,6 +220,7 @@ pub async fn create_p115_account(
         .await
         .map_err(|err| ApiError::from_db(&err, &request_id))?;
         state.storage_pool.invalidate(existing.id).await;
+        crate::account_relink::queue_if_lost(&state).await;
         return Ok((StatusCode::OK, ApiSuccess::ok(updated, request_id)));
     }
 
@@ -241,6 +242,7 @@ pub async fn create_p115_account(
     )
     .await
     .map_err(|err| ApiError::from_db(&err, &request_id))?;
+    crate::account_relink::queue_if_lost(&state).await;
 
     Ok((
         StatusCode::CREATED,

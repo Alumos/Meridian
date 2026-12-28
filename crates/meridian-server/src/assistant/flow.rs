@@ -328,15 +328,58 @@ fn api_err(err: &ApiError) -> String {
     err.detail.clone()
 }
 
-/// Magnet and ed2k links in a message.
+/// Magnet and ed2k links in a message, wherever they start: people paste them right behind
+/// other text or behind each other.
 fn download_links(text: &str) -> Vec<String> {
-    text.split_whitespace()
-        .filter(|t| {
-            let lower = t.to_ascii_lowercase();
-            lower.starts_with("magnet:?") || lower.starts_with("ed2k://")
+    let lower = text.to_ascii_lowercase();
+    let mut starts: Vec<usize> = ["magnet:?", "ed2k://"]
+        .iter()
+        .flat_map(|scheme| lower.match_indices(scheme).map(|(at, _)| at))
+        .collect();
+    starts.sort_unstable();
+    starts
+        .iter()
+        .enumerate()
+        .map(|(n, &start)| {
+            let end = starts.get(n + 1).copied().unwrap_or(text.len());
+            let rest = &text[start..end];
+            ed2k_file_link(rest)
+                .unwrap_or_else(|| {
+                    rest.split(char::is_whitespace)
+                        .next()
+                        .unwrap_or_default()
+                        .trim_end_matches(['，', '。', '；', '、', '）', '】', '」'])
+                })
+                .to_owned()
         })
-        .map(str::to_owned)
         .collect()
+}
+
+/// The `ed2k://|file|name|size|hash|…/` link `text` starts with. The name may contain spaces, so
+/// the link ends where its fields do.
+fn ed2k_file_link(text: &str) -> Option<&str> {
+    let line = text.lines().next()?;
+    let fields: Vec<&str> = line.splitn(6, '|').collect();
+    let [_, kind, _, size, hash, tail] = fields[..] else {
+        return None;
+    };
+    if !kind.eq_ignore_ascii_case("file")
+        || size.parse::<u64>().is_err()
+        || hash.len() != 32
+        || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    // Optional fields such as `h=…|` may stand between the hash and the closing slash.
+    let extra = tail.split(char::is_whitespace).next().unwrap_or_default();
+    let extra_len = if extra.starts_with('/') {
+        1
+    } else if let Some(at) = extra.find("|/") {
+        at + 2
+    } else {
+        extra.rfind('|').map_or(0, |at| at + 1)
+    };
+    Some(&line[..line.len() - tail.len() + extra_len])
 }
 
 /// A 115 share link (with its access code) in a message.
@@ -836,6 +879,35 @@ mod tests {
         assert_eq!(s.receive_code.as_deref(), Some("x1y2"));
         let s = share_link("https://115cdn.com/s/swhabc12xy?password=ADSB").unwrap();
         assert_eq!(s.receive_code.as_deref(), Some("ADSB"));
+    }
+
+    #[test]
+    fn download_links_are_found_inside_text() {
+        const HASH: &str = "0123456789ABCDEF0123456789ABCDEF";
+        let spaced = format!("ed2k://|file|My Movie 2024.mkv|1024|{HASH}|/");
+        let hashed = format!("ed2k://|file|沙丘 第二部.mkv|2048|{HASH}|h=ABCDEFGH|/");
+        let open = format!("ED2K://|file|a.mkv|1|{HASH}|");
+        let magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567";
+
+        assert_eq!(download_links(&spaced), [spaced.as_str()]);
+        assert_eq!(link_name(&spaced), "My Movie 2024.mkv");
+        assert_eq!(ed2k_size(&spaced), Some(1024));
+        assert_eq!(
+            download_links(&format!("链接：{spaced}，谢谢 a|/")),
+            [spaced.as_str()]
+        );
+        assert_eq!(
+            download_links(&format!("{spaced}{hashed}\n{open} 看看")),
+            [spaced.as_str(), hashed.as_str(), open.as_str()]
+        );
+        assert_eq!(
+            download_links(&format!("磁力：{magnet}。\n{hashed}")),
+            [magnet, hashed.as_str()]
+        );
+        // Fields escaped by a browser are passed on as they are.
+        let escaped = format!("ed2k://%7Cfile%7Ca.mkv%7C1%7C{HASH}%7C/");
+        assert_eq!(download_links(&escaped), [escaped.as_str()]);
+        assert!(download_links("ed2k 和 magnet 是什么").is_empty());
     }
 
     #[test]
